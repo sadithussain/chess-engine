@@ -17,6 +17,27 @@ public:
   Board();
 
   /**
+   * Returns a board in the standard chess starting position.
+   *
+   * Squares are numbered from white's perspective. Square 0 is a1 at the
+   * bottom left, and indices increase left to right along a rank (a, b, c,
+   * d, e, f, g, h), then upward one rank at a time. Rank r, file f is square
+   * (r - 1) * 8 + f, with files a-h numbered 0-7.
+   *
+   * For each file i from 0 to 7:
+   *  - square i is white's back rank (rank 1, a1-h1)
+   *  - square i + 8 is a white pawn (rank 2, a2-h2)
+   *  - square i + 48 is a black pawn (rank 7, a7-h7)
+   *  - square i + 56 is black's back rank (rank 8, a8-h8)
+   *
+   * Both back ranks, from file a to file h, are rook, knight, bishop, queen,
+   * king, bishop, knight, rook. The remaining squares are empty.
+   *
+   * @return A new Board with all 32 pieces on their starting squares.
+   */
+  static Board startingPosition();
+
+  /**
    * Returns the piece currently on a square.
    *
    * Precondition (checked with assert in debug builds): square is in the range

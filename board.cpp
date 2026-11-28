@@ -1,10 +1,57 @@
 #include "board.h"
 #include <cassert>
 
+#define RANK_1 0
+#define RANK_2 1
+#define RANK_3 2
+#define RANK_4 3
+#define RANK_5 4
+#define RANK_6 5
+#define RANK_7 6
+#define RANK_8 7
+
+#define FILE_A 0
+#define FILE_B 1
+#define FILE_C 2
+#define FILE_D 3
+#define FILE_E 4
+#define FILE_F 5
+#define FILE_G 6
+#define FILE_H 7
+
 // Constructor: squares is already filled with Piece::Empty by the default
 // member initializer in board.h, and the bitboards are zero-initialized, so
 // there is nothing else to set up here.
 Board::Board() {}
+
+// Returns a board in the standard starting position.
+//
+// file is the file, 0 = a through 7 = h, seen from white's side. White's back
+// rank sits on rank 1 (square file) and black's on rank 8 (square file + 56).
+// Both use the same left-to-right order, so the queens share the d-file and the
+// kings share the e-file.
+Board Board::startingPosition() {
+  Board board;
+
+  // Back rank from file a to file h.
+  constexpr array<Piece, 8> whiteBackRank = {
+      Piece::WhiteRook,   Piece::WhiteKnight, Piece::WhiteBishop,
+      Piece::WhiteQueen,  Piece::WhiteKing,   Piece::WhiteBishop,
+      Piece::WhiteKnight, Piece::WhiteRook};
+  constexpr array<Piece, 8> blackBackRank = {
+      Piece::BlackRook,   Piece::BlackKnight, Piece::BlackBishop,
+      Piece::BlackQueen,  Piece::BlackKing,   Piece::BlackBishop,
+      Piece::BlackKnight, Piece::BlackRook};
+
+  for (int file = FILE_A; file <= FILE_H; file++) {
+    board.putPiece(whiteBackRank[file], file);
+    board.putPiece(Piece::WhitePawn, file + 8 * RANK_2);
+    board.putPiece(Piece::BlackPawn, file + 8 * RANK_7);
+    board.putPiece(blackBackRank[file], file + 8 * RANK_8);
+  }
+
+  return board;
+}
 
 // Returns the piece on a square by reading it straight from the square array.
 Piece Board::pieceAt(int square) const {
