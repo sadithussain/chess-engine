@@ -1,9 +1,11 @@
 #ifndef BOARD_H
 #define BOARD_H
 
+#include "../enums/color.h"
 #include "../enums/piece.h"
 #include <array>
 #include <cstdint>
+
 
 using namespace std;
 
@@ -88,6 +90,95 @@ public:
    *         including the first occupied square on each diagonal.
    */
   static uint64_t bishopAttacks(int square, uint64_t occupied);
+
+  /**
+   * Returns a bitboard of the squares a rook on a given square attacks.
+   *
+   * A rook slides along the four orthogonal directions (up, down, left, and
+   * right). Each ray includes every empty square up to and including the first
+   * occupied square, then stops. Squares past that blocker are left out. A
+   * blocker of either color ends the ray and is itself included; piece color
+   * is not consulted.
+   *
+   * The result depends only on the square and the occupancy bitboard.
+   *
+   * Precondition (checked with assert in debug builds): square is in the range
+   * 0-63 inclusive.
+   *
+   * @param square   Index of the rook's square, in the range 0-63 inclusive.
+   * @param occupied Bitboard with bit i set for every square i that blocks a
+   *                 ray. Bits past the first blocker in each direction have no
+   *                 effect.
+   * @return A bitboard with bit i set for each square i the rook attacks,
+   *         including the first occupied square in each direction.
+   */
+  static uint64_t rookAttacks(int square, uint64_t occupied);
+
+  /**
+   * Returns a bitboard of the squares a queen on a given square attacks.
+   *
+   * A queen moves like a rook and a bishop combined, so the result is the
+   * union of rookAttacks() and bishopAttacks() for the same square and
+   * occupancy. Each ray stops at the first occupied square, which is included.
+   *
+   * Precondition (checked with assert in debug builds): square is in the range
+   * 0-63 inclusive.
+   *
+   * @param square   Index of the queen's square, in the range 0-63 inclusive.
+   * @param occupied Bitboard with bit i set for every square i that blocks a
+   *                 ray. Bits past the first blocker in each direction have no
+   *                 effect.
+   * @return A bitboard with bit i set for each square i the queen attacks,
+   *         including the first occupied square in each direction.
+   */
+  static uint64_t queenAttacks(int square, uint64_t occupied);
+
+  /**
+   * Returns a bitboard of the squares a king attacks from a given square.
+   *
+   * A king moves one square in any of the eight directions. Steps that would
+   * land off the board are dropped, so a king on a corner attacks 3 squares
+   * and one in the center attacks 8. For example, a king on a1 (square 0)
+   * attacks a2, b1, and b2 (squares 8, 1, and 9).
+   *
+   * The result does not depend on the occupancy of the board. Checking whether
+   * a king would move into check is left to the caller.
+   *
+   * Precondition (checked with assert in debug builds): square is in the range
+   * 0-63 inclusive.
+   *
+   * @param square Index of the king's square, in the range 0-63 inclusive.
+   * @return A bitboard with bit i set for each on-board square with index i
+   *         that a king on square attacks.
+   */
+  static uint64_t kingAttacks(int square);
+
+  /**
+   * Returns a bitboard of the squares a pawn of a given color attacks from a
+   * given square.
+   *
+   * A pawn attacks one square diagonally forward, one file to either side. The
+   * forward direction depends on color: white pawns move toward higher ranks
+   * (up the board) and black pawns toward lower ranks (down the board). Pawn
+   * attacks are captures only. Forward pushes are not included, and the result
+   * does not depend on the occupancy of the board.
+   *
+   * A diagonal step that would land off the board is dropped. So a pawn on the
+   * a-file or h-file attacks only one square, and a pawn on the last rank
+   * attacks nothing. For example, a white pawn on e4 (square 28) attacks d5
+   * and f5 (squares 35 and 37), and a black pawn on e5 (square 36) attacks d4
+   * and f4 (squares 27 and 29).
+   *
+   * Precondition (checked with assert in debug builds): square is in the range
+   * 0-63 inclusive.
+   *
+   * @param square Index of the pawn's square, in the range 0-63 inclusive.
+   * @param color  Color of the pawn. White attacks toward higher ranks and
+   *               black attacks toward lower ranks.
+   * @return A bitboard with bit i set for each on-board square with index i
+   *         that a pawn of color on square attacks.
+   */
+  static uint64_t pawnAttacks(int square, Color color);
 
 private:
   // The piece on each square, indexed 0-63. Every square starts as

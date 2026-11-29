@@ -215,3 +215,134 @@ uint64_t Board::bishopAttacks(int square, uint64_t occupied) {
   }
   return attacks;
 }
+
+uint64_t Board::rookAttacks(int square, uint64_t occupied) {
+  // Catch bad input early: the square must be on the board.
+  assert(square >= 0 && square < 64);
+
+  // The four orthogonal directions, as {rank change, file change} pairs.
+  constexpr array<array<int, 2>, 4> rookMoves{
+      {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
+
+  // Bitboard of attacked squares. Starts empty and gets one bit per square.
+  uint64_t attacks = 0;
+
+  // Split the square index into rank (row, 0-7) and file (column, 0-7).
+  int rank = square / 8;
+  int file = square % 8;
+
+  for (const auto &move : rookMoves) {
+    // Walk outward along this direction. A ray is at most 7 squares long.
+    for (int i = 1; i < 8; i++) {
+      // Step i squares in this direction from the starting square.
+      int newRank = rank + move[0] * i;
+      int newFile = file + move[1] * i;
+
+      // Stop at the edge of the board. This is checked before computing the
+      // square index, because an off-board index is not a valid bit position.
+      if (newRank < RANK_1 || newRank > RANK_8 || newFile < FILE_A ||
+          newFile > FILE_H) {
+        break;
+      }
+
+      int newSquare = newRank * 8 + newFile;
+      const uint64_t bit = uint64_t(1) << newSquare;
+
+      // Every square reached is attacked, including a blocker.
+      attacks |= bit;
+
+      // A piece of either color ends the ray. Squares beyond it are skipped.
+      if (squareIsOccupied(newSquare, occupied)) {
+        break;
+      }
+    }
+  }
+
+  return attacks;
+}
+
+uint64_t Board::queenAttacks(int square, uint64_t occupied) {
+  // Catch bad input early: the square must be on the board.
+  assert(square >= 0 && square < 64);
+
+  // A queen moves like a rook and a bishop combined, so its attacks are the
+  // union of the two sliding attack sets from the same square and occupancy.
+  uint64_t attacks =
+      rookAttacks(square, occupied) | bishopAttacks(square, occupied);
+  return attacks;
+}
+
+uint64_t Board::kingAttacks(int square) {
+  // Catch bad input early: the square must be on the board.
+  assert(square >= 0 && square < 64);
+
+  // The eight adjacent squares, as {rank change, file change} pairs.
+  constexpr array<array<int, 2>, 8> kingMoves{
+      {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}}};
+
+  // Bitboard of attacked squares. Starts empty and gets one bit per valid step.
+  uint64_t attacks = 0;
+
+  // Split the square index into rank (row, 0-7) and file (column, 0-7).
+  int rank = square / 8;
+  int file = square % 8;
+
+  for (const auto &move : kingMoves) {
+    // Apply the one-square step to get the destination's rank and file.
+    int newRank = rank + move[0];
+    int newFile = file + move[1];
+
+    // Skip steps that land off the board. Edge and corner squares have fewer
+    // neighbors, and those missing neighbors are not attacks.
+    if (newRank >= RANK_1 && newRank <= RANK_8 && newFile >= FILE_A &&
+        newFile <= FILE_H) {
+      // Convert the destination back to a square index and set its bit.
+      int newSquare = newRank * 8 + newFile;
+      const uint64_t bit = uint64_t(1) << newSquare;
+      attacks |= bit;
+    }
+  }
+
+  return attacks;
+}
+
+uint64_t Board::pawnAttacks(int square, Color color) {
+  // Catch bad input early: the square must be on the board.
+  assert(square >= 0 && square < 64);
+
+  // The two diagonal capture directions, given as file changes. A pawn always
+  // captures one file to the left or right, so only the file varies here. The
+  // rank change depends on color and is computed below.
+  constexpr array<int, 2> fileOffsets{1, -1};
+
+  // Bitboard of attacked squares. Starts empty and gets one bit per capture.
+  uint64_t attacks = 0;
+
+  // Split the square index into rank (row, 0-7) and file (column, 0-7).
+  int rank = square / 8;
+  int file = square % 8;
+
+  // A pawn captures one rank forward, and "forward" depends on color. White
+  // pawns move toward higher ranks, so the rank goes up by 1. Black pawns move
+  // toward lower ranks, so the rank goes down by 1. Both captures share this
+  // rank, so it is computed once here instead of inside the loop.
+  int newRank = rank + (color == Color::White ? 1 : -1);
+
+  for (const auto &fileOffset : fileOffsets) {
+    // Move one file left or right to get the capture square's file. The file
+    // step is the same for both colors.
+    int newFile = file + fileOffset;
+
+    // Skip diagonals that land off the board. Edge pawns have only one capture
+    // square, and a pawn on the last rank has none.
+    if (newRank >= RANK_1 && newRank <= RANK_8 && newFile >= FILE_A &&
+        newFile <= FILE_H) {
+      // Convert the destination back to a square index and set its bit.
+      int newSquare = newRank * 8 + newFile;
+      const uint64_t bit = uint64_t(1) << newSquare;
+      attacks |= bit;
+    }
+  }
+
+  return attacks;
+}
