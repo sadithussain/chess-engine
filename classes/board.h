@@ -5,7 +5,7 @@
 #include "../enums/piece.h"
 #include <array>
 #include <cstdint>
-
+#include <vector>
 
 using namespace std;
 
@@ -169,16 +169,90 @@ public:
    * and f5 (squares 35 and 37), and a black pawn on e5 (square 36) attacks d4
    * and f4 (squares 27 and 29).
    *
-   * Precondition (checked with assert in debug builds): square is in the range
-   * 0-63 inclusive.
+   * Preconditions (checked with assert in debug builds):
+   *  - square is in the range 0-63 inclusive.
+   *  - color is Color::White or Color::Black.
    *
    * @param square Index of the pawn's square, in the range 0-63 inclusive.
    * @param color  Color of the pawn. White attacks toward higher ranks and
-   *               black attacks toward lower ranks.
+   *               black attacks toward lower ranks. Must be Color::White or
+   *               Color::Black.
    * @return A bitboard with bit i set for each on-board square with index i
    *         that a pawn of color on square attacks.
    */
   static uint64_t pawnAttacks(int square, Color color);
+
+  /**
+   * Returns a bitboard of every occupied square.
+   *
+   * The result is the union of the white and black color bitboards. Bit i is
+   * set exactly when square i holds a piece of either color.
+   *
+   * @return A bitboard with bit i set for each occupied square i.
+   */
+  uint64_t getOccupiedBitboard() const;
+
+  /**
+   * Returns whether any piece of a given color attacks a square.
+   *
+   * Attacks are tested from the target square, then intersected with that
+   * color's pieces. Knight and king moves are symmetric, so a piece attacks
+   * the square when it stands on a square the target attacks. Pawn captures
+   * are not symmetric: the squares a pawn of byColor would capture from are
+   * the squares a pawn of the other color attacks, so the pawn map is built
+   * for the opposite color. Sliding rays use the occupancy of both colors and
+   * stop at the first piece. Queens are counted on both the bishop rays and
+   * the rook rays.
+   *
+   * A piece of either color ends a sliding ray, so a blocker of the opposite
+   * color stops an attack just as a same-color piece would. The square being
+   * tested is never in its own attack maps, so a piece on that square does not
+   * count as attacking it.
+   *
+   * Preconditions (checked with assert in debug builds):
+   *  - square is in the range 0-63 inclusive.
+   *  - byColor is Color::White or Color::Black.
+   *
+   * @param square  Index of the square to test, in the range 0-63 inclusive.
+   * @param byColor Color of the pieces that might be attacking the square.
+   *                Must be Color::White or Color::Black.
+   * @return true if at least one piece of byColor attacks square.
+   */
+  bool isSquareAttacked(int square, Color byColor) const;
+
+  /**
+   * Returns whether the king of a given color is in check.
+   *
+   * The king is located with getKingSquare(), and then tested with
+   * isSquareAttacked() using the opposite color as the attacker.
+   *
+   * Preconditions (checked with assert in debug builds):
+   *  - side is Color::White or Color::Black.
+   *  - side has exactly one king on the board.
+   *
+   * @param side Color of the king to test. Must be Color::White or
+   *             Color::Black.
+   * @return true if the king of side is attacked by the opposite color.
+   */
+  bool inCheck(Color side) const;
+
+  /**
+   * Places a piece on a square and updates the bitboards to match.
+   *
+   * The target square must be empty. A square cannot be overwritten, because
+   * the old piece's bits would stay set in the bitboards.
+   *
+   * Preconditions (checked with assert in debug builds):
+   *  - piece is a valid Piece enumerator: WhitePawn through WhiteKing, or
+   *    BlackPawn through BlackKing. Piece::Empty is not valid.
+   *  - square is in the range 0-63 inclusive.
+   *  - The target square is currently Piece::Empty.
+   *
+   * @param piece  The piece to place. Must not be Piece::Empty.
+   * @param square Index of the target square, in the range 0-63 inclusive. Bit
+   *               0 is the least significant bit of the uint64_t bitboards.
+   */
+  void putPiece(Piece piece, int square);
 
 private:
   // The piece on each square, indexed 0-63. Every square starts as
@@ -193,25 +267,6 @@ private:
   // One bitboard per color. Bit i of colors[c] is set if square i holds a piece
   // of color c. Indexed by colorIndex(): 0 = white, 1 = black.
   array<uint64_t, 2> colors{};
-
-  /**
-   * Places a piece on a square and updates the bitboards to match.
-   *
-   * The target square must be empty. To replace a piece, call removePiece()
-   * on that square first; otherwise the old piece's bits would stay set in the
-   * bitboards.
-   *
-   * Preconditions (checked with assert in debug builds):
-   *  - piece is a valid Piece enumerator: WhitePawn through WhiteKing, or
-   *    BlackPawn through BlackKing. Piece::Empty is not valid.
-   *  - square is in the range 0-63 inclusive.
-   *  - The target square is currently Piece::Empty.
-   *
-   * @param piece  The piece to place. Must not be Piece::Empty.
-   * @param square Index of the target square, in the range 0-63 inclusive. Bit
-   *               0 is the least significant bit of the uint64_t bitboards.
-   */
-  void putPiece(Piece piece, int square);
 
   /**
    * Removes whatever piece is on a square and updates the bitboards to match.
@@ -241,17 +296,21 @@ private:
   static bool squareIsOccupied(int square, uint64_t occupied);
 
   /**
-   * Returns whether two pieces are the same color.
+   * Returns the index of the king of a given color.
    *
-   * Both pieces must be real pieces. Piece::Empty has no color, but
-   * colorIndex() gives it 0, the same as white, so passing it would wrongly
-   * match any white piece. This is not checked.
+   * Finds the single set bit in the intersection of that color's bitboard and
+   * the king bitboard. The result is not defined if there is no king of that
+   * color, so the caller must ensure one exists.
    *
-   * @param p1 The first piece. Must not be Piece::Empty.
-   * @param p2 The second piece. Must not be Piece::Empty.
-   * @return true if both are white or both are black, false otherwise.
+   * Preconditions (checked with assert in debug builds):
+   *  - side is Color::White or Color::Black.
+   *  - side has exactly one king on the board.
+   *
+   * @param side Color of the king to find. Must be Color::White or
+   *             Color::Black.
+   * @return Index of that king's square, in the range 0-63 inclusive.
    */
-  static bool sameColor(Piece p1, Piece p2);
+  int getKingSquare(Color side) const;
 };
 
 #endif // BOARD_H

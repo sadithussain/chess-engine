@@ -1,6 +1,10 @@
 #include "board.h"
+#include <bit>
 #include <cassert>
 
+// Rank and file numbers, 0-based. Rank 1 is row 0 and file a is column 0, so
+// square = rank * 8 + file. Names are used instead of bare numbers in the
+// bounds checks.
 #define RANK_1 0
 #define RANK_2 1
 #define RANK_3 2
@@ -26,14 +30,15 @@ Board::Board() {}
 
 // Returns a board in the standard starting position.
 //
-// file is the file, 0 = a through 7 = h, seen from white's side. White's back
-// rank sits on rank 1 (square file) and black's on rank 8 (square file + 56).
-// Both use the same left-to-right order, so the queens share the d-file and the
-// kings share the e-file.
+// Each loop iteration handles one file, 0 = a through 7 = h. White's back rank
+// goes on rank 1 (square file) and black's on rank 8 (square file + 56). Both
+// back ranks use the same left-to-right order, so the queens share the d-file
+// and the kings share the e-file.
 Board Board::startingPosition() {
   Board board;
 
-  // Back rank from file a to file h.
+  // Piece order on the back rank from file a to file h. Each array is indexed
+  // by file.
   constexpr array<Piece, 8> whiteBackRank = {
       Piece::WhiteRook,   Piece::WhiteKnight, Piece::WhiteBishop,
       Piece::WhiteQueen,  Piece::WhiteKing,   Piece::WhiteBishop,
@@ -163,13 +168,6 @@ bool Board::squareIsOccupied(int square, uint64_t occupied) {
   return (occupied & (uint64_t(1) << square)) != 0;
 }
 
-// Returns true if both pieces have the same color.
-bool Board::sameColor(Piece p1, Piece p2) {
-  // colorIndex() gives 0 for white and 1 for black. It also gives 0 for
-  // Piece::Empty, so callers must only pass real pieces.
-  return colorIndex(p1) == colorIndex(p2);
-}
-
 // Returns a bitboard of the squares a bishop on the given square attacks.
 // Each diagonal ray includes every empty square up to and including the first
 // occupied square, then stops. A blocker of either color is included.
@@ -216,6 +214,9 @@ uint64_t Board::bishopAttacks(int square, uint64_t occupied) {
   return attacks;
 }
 
+// Returns a bitboard of the squares a rook on the given square attacks.
+// Each orthogonal ray includes every empty square up to and including the first
+// occupied square, then stops. A blocker of either color is included.
 uint64_t Board::rookAttacks(int square, uint64_t occupied) {
   // Catch bad input early: the square must be on the board.
   assert(square >= 0 && square < 64);
@@ -261,6 +262,9 @@ uint64_t Board::rookAttacks(int square, uint64_t occupied) {
   return attacks;
 }
 
+// Returns a bitboard of the squares a queen on the given square attacks.
+// A queen combines rook and bishop rays, so the result is the union of the two
+// attack sets for the same square and occupancy.
 uint64_t Board::queenAttacks(int square, uint64_t occupied) {
   // Catch bad input early: the square must be on the board.
   assert(square >= 0 && square < 64);
@@ -272,6 +276,9 @@ uint64_t Board::queenAttacks(int square, uint64_t occupied) {
   return attacks;
 }
 
+// Returns a bitboard of the squares a king attacks from the given square.
+// A king steps one square in any direction. Steps that leave the board are
+// dropped, and the result does not depend on occupancy.
 uint64_t Board::kingAttacks(int square) {
   // Catch bad input early: the square must be on the board.
   assert(square >= 0 && square < 64);
@@ -306,9 +313,15 @@ uint64_t Board::kingAttacks(int square) {
   return attacks;
 }
 
+// Returns a bitboard of the squares a pawn of the given color attacks from the
+// given square. Only the two diagonal captures are included. White captures
+// toward higher ranks and black toward lower ranks. Off-board diagonals are
+// dropped, and the result does not depend on occupancy.
 uint64_t Board::pawnAttacks(int square, Color color) {
-  // Catch bad input early: the square must be on the board.
+  // Catch bad input early: the square must be on the board, and the color must
+  // color must be Color::White or Color::Black.
   assert(square >= 0 && square < 64);
+  assert(color == Color::White || color == Color::Black);
 
   // The two diagonal capture directions, given as file changes. A pawn always
   // captures one file to the left or right, so only the file varies here. The
@@ -345,4 +358,91 @@ uint64_t Board::pawnAttacks(int square, Color color) {
   }
 
   return attacks;
+}
+
+// Returns the union of the white and black color bitboards. Bit i is set
+// exactly when square i holds a piece. colors[0] is white and colors[1] is
+// black, matching colorIndex().
+uint64_t Board::getOccupiedBitboard() const { return colors[0] | colors[1]; }
+
+// Returns true if any piece of byColor attacks the given square.
+//
+// Attacks are tested from the target square rather than from each piece.
+// Knight and king moves are symmetric, so a piece attacks the square exactly
+// when it stands on a square the target attacks. Pawn captures are not
+// symmetric: the squares a pawn of byColor would capture from are the squares
+// a pawn of the other color attacks. Sliding rays use the full occupancy, and
+// queens are tested on both the bishop rays and the rook rays.
+bool Board::isSquareAttacked(int square, Color byColor) const {
+  // Catch bad input early: the square must be on the board, and the color must
+  // byColor must be Color::White or Color::Black.
+  assert(square >= 0 && square < 64);
+  assert(byColor == Color::White || byColor == Color::Black);
+
+  // Blockers for the sliding rays. A piece of either color ends a ray.
+  uint64_t occupied = getOccupiedBitboard();
+
+  // Pieces of the attacking color. Color::White and Color::Black convert to the
+  // same indices colorIndex() uses for the colors array.
+  const uint64_t colorBoard = colors[static_cast<uint8_t>(byColor)];
+
+  // Split that side into one bitboard per piece type. The indices match
+  // typeIndex(): 0 = pawn, 1 = knight, 2 = bishop, 3 = rook, 4 = queen,
+  // 5 = king.
+  uint64_t pawns = types[0] & colorBoard;
+  uint64_t knights = types[1] & colorBoard;
+  uint64_t bishops = types[2] & colorBoard;
+  uint64_t rooks = types[3] & colorBoard;
+  uint64_t queens = types[4] & colorBoard;
+  uint64_t kings = types[5] & colorBoard;
+
+  // A pawn attacks one rank forward, so the pawns that can capture onto this
+  // square sit one rank behind it. Those squares are exactly the attack map of
+  // a pawn of the other color standing on the target square.
+  const Color oppositeColor =
+      byColor == Color::White ? Color::Black : Color::White;
+
+  // Each term is non-zero when at least one piece of that type stands on a
+  // square attacked from the target. Queens ride both the diagonal rays and
+  // the orthogonal rays. A piece on the target square is not in any of these
+  // maps, so it does not count as attacking itself.
+  return (knightAttacks(square) & knights) != 0 ||
+         (pawnAttacks(square, oppositeColor) & pawns) != 0 ||
+         (kingAttacks(square) & kings) != 0 ||
+         (bishopAttacks(square, occupied) & (bishops | queens)) != 0 ||
+         (rookAttacks(square, occupied) & (rooks | queens)) != 0;
+}
+
+// Returns the index of the king of the given color. The king bitboard is
+// intersected with that color's bitboard, which leaves exactly one bit when
+// there is exactly one king. Its index is the square.
+int Board::getKingSquare(Color side) const {
+  // side must be Color::White or Color::Black. Any other value would index
+  // past the end of the colors array.
+  assert(side == Color::White || side == Color::Black);
+
+  // Keep only the kings of this color.
+  uint64_t kingBoard = colors[static_cast<uint8_t>(side)] & types[5];
+
+  // Exactly one king. Zero or several kings would make the square ambiguous.
+  assert(std::has_single_bit(kingBoard));
+
+  // countr_zero counts the zero bits below the lowest set bit, which is the
+  // index of that set bit.
+  return std::countr_zero(kingBoard);
+}
+
+// Returns true if the king of the given color is attacked by the opposite
+// color. The king's square is found first, then tested as an attack target.
+bool Board::inCheck(Color side) const {
+  // side must be Color::White or Color::Black.
+  assert(side == Color::White || side == Color::Black);
+
+  // Locate the king. getKingSquare() checks that exactly one king exists.
+  int kingSquare = getKingSquare(side);
+
+  // The attacker is the other side. A white king is in check from black pieces
+  // and a black king from white pieces.
+  return isSquareAttacked(kingSquare,
+                          side == Color::White ? Color::Black : Color::White);
 }
