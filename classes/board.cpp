@@ -114,3 +114,104 @@ Piece Board::removePiece(int square) {
 
   return piece;
 }
+
+// Returns a bitboard of the squares a knight attacks from the given square.
+// Knights jump over pieces, so the result depends only on the square.
+uint64_t Board::knightAttacks(int square) {
+  // Catch bad input early: the square must be on the board.
+  assert(square >= 0 && square < 64);
+
+  // The eight L-shaped jumps a knight can make, as {rank change, file change}
+  // pairs. They are listed in order around the square.
+  constexpr array<array<int, 2>, 8> knightMoves = {
+      {{2, 1}, {1, 2}, {-1, 2}, {-2, 1}, {-2, -1}, {-1, -2}, {1, -2}, {2, -1}}};
+
+  // Bitboard of attacked squares. Starts empty and gets one bit per valid jump.
+  uint64_t attacks = 0;
+
+  // Split the square index into rank (row, 0-7) and file (column, 0-7).
+  // Since square = rank * 8 + file, division and modulo recover both parts.
+  int rank = square / 8;
+  int file = square % 8;
+
+  for (const auto &move : knightMoves) {
+    // Apply the jump to get the destination's rank and file.
+    int newRank = rank + move[0];
+    int newFile = file + move[1];
+
+    // Skip jumps that land off the board. Near an edge or corner, some of the
+    // eight jumps go past it, and those are not attacks.
+    if (newRank >= RANK_1 && newRank <= RANK_8 && newFile >= FILE_A &&
+        newFile <= FILE_H) {
+      // Convert the destination back to a square index and set its bit.
+      int newSquare = newRank * 8 + newFile;
+      attacks |= (uint64_t(1) << newSquare);
+    }
+  }
+
+  // Every on-board destination now has its bit set.
+  return attacks;
+}
+
+// Returns true if the square's bit is set in the occupied bitboard.
+bool Board::squareIsOccupied(int square, uint64_t occupied) {
+  // Catch bad input early: shifting by 64 or more bits is undefined behavior.
+  assert(square >= 0 && square < 64);
+
+  // Mask with only this square's bit set, then keep just that bit of occupied.
+  // The result is non-zero exactly when the square is occupied.
+  return (occupied & (uint64_t(1) << square)) != 0;
+}
+
+// Returns true if both pieces have the same color.
+bool Board::sameColor(Piece p1, Piece p2) {
+  // colorIndex() gives 0 for white and 1 for black. It also gives 0 for
+  // Piece::Empty, so callers must only pass real pieces.
+  return colorIndex(p1) == colorIndex(p2);
+}
+
+// Returns a bitboard of the squares a bishop on the given square attacks.
+// Each diagonal ray includes every empty square up to and including the first
+// occupied square, then stops. A blocker of either color is included.
+uint64_t Board::bishopAttacks(int square, uint64_t occupied) {
+  // Catch bad input early: the square must be on the board.
+  assert(square >= 0 && square < 64);
+
+  // The four diagonal directions, as {rank change, file change} pairs.
+  constexpr array<array<int, 2>, 4> bishopMoves{
+      {{1, 1}, {-1, 1}, {1, -1}, {-1, -1}}};
+
+  // Bitboard of attacked squares. Starts empty and gets one bit per square.
+  uint64_t attacks = 0;
+
+  // Split the square index into rank (row, 0-7) and file (column, 0-7).
+  int rank = square / 8;
+  int file = square % 8;
+
+  for (const auto &move : bishopMoves) {
+    // Walk outward along this diagonal. A ray is at most 7 squares long.
+    for (int i = 1; i < 8; i++) {
+      // Step i squares in this direction from the starting square.
+      int newRank = rank + move[0] * i;
+      int newFile = file + move[1] * i;
+
+      // Stop at the edge of the board. This is checked before computing the
+      // square index, because an off-board index is not a valid bit position.
+      if (newRank < RANK_1 || newRank > RANK_8 || newFile < FILE_A ||
+          newFile > FILE_H) {
+        break;
+      }
+
+      int newSquare = newRank * 8 + newFile;
+      const uint64_t bit = uint64_t(1) << newSquare;
+
+      // Every square reached is attacked, including a blocker.
+      attacks |= bit;
+
+      // A piece of either color ends the ray. Squares beyond it are skipped.
+      if (squareIsOccupied(newSquare, occupied))
+        break;
+    }
+  }
+  return attacks;
+}

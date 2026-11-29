@@ -1,0 +1,71 @@
+# Build and test setup for the chess engine.
+#
+# Usage (use mingw32-make on Windows, make elsewhere):
+#   mingw32-make          Build every test program into build/
+#   mingw32-make test     Build and run every test program
+#   mingw32-make clean    Delete the build/ folder
+#
+# Adding files needs no Makefile changes:
+#   - Any .cpp under classes/ is compiled and linked into every test.
+#   - Any file named *_test.cpp under test/ becomes its own test program.
+
+CXX      ?= g++
+CXXFLAGS := -std=c++23 -Wall -Wextra -Wpedantic
+# -MMD -MP write .d files that track header dependencies, so editing a header
+# rebuilds only the files that include it.
+DEPFLAGS := -MMD -MP
+
+BUILD := build
+
+# Platform differences: file extension, running a program, making and removing
+# folders. cmd.exe is forced on Windows so the commands below behave the same
+# no matter which terminal make is started from.
+ifeq ($(OS),Windows_NT)
+SHELL := cmd.exe
+EXE   := .exe
+native = $(subst /,\,$(1))
+mkdir  = if not exist "$(call native,$(1))" mkdir "$(call native,$(1))"
+rmdir  = if exist "$(call native,$(1))" rmdir /s /q "$(call native,$(1))"
+else
+EXE   :=
+native = $(1)
+mkdir  = mkdir -p $(1)
+rmdir  = rm -rf $(1)
+endif
+
+# Recursive wildcard: $(call rwildcard,folder,*.cpp) finds matches in all
+# subfolders.
+rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
+
+LIB_SRCS  := $(call rwildcard,classes,*.cpp)
+LIB_OBJS  := $(LIB_SRCS:%.cpp=$(BUILD)/%.o)
+TEST_SRCS := $(call rwildcard,test,*_test.cpp)
+TEST_BINS := $(TEST_SRCS:%.cpp=$(BUILD)/%$(EXE))
+RUN_TESTS := $(TEST_BINS:%=run/%)
+
+.PHONY: all test clean
+# Keep the intermediate .o files instead of deleting them after linking.
+.SECONDARY:
+
+all: $(TEST_BINS)
+
+# Run each test program. A failing test returns a non-zero exit code, which
+# stops make with an error.
+test: $(RUN_TESTS)
+
+run/%: %
+	@$(call native,$<)
+
+# Link a test program from its own object file plus all the class objects.
+$(BUILD)/%$(EXE): $(BUILD)/%.o $(LIB_OBJS)
+	$(CXX) $^ -o $@
+
+# Compile one source file into an object file.
+$(BUILD)/%.o: %.cpp
+	@$(call mkdir,$(@D))
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) -c $< -o $@
+
+clean:
+	@$(call rmdir,$(BUILD))
+
+-include $(LIB_OBJS:.o=.d) $(TEST_SRCS:%.cpp=$(BUILD)/%.d)

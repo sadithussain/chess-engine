@@ -1,7 +1,7 @@
 #ifndef BOARD_H
 #define BOARD_H
 
-#include "piece.h"
+#include "../enums/piece.h"
 #include <array>
 #include <cstdint>
 
@@ -47,6 +47,47 @@ public:
    * @return The Piece on that square, or Piece::Empty if the square is empty.
    */
   Piece pieceAt(int square) const;
+
+  /**
+   * Returns a bitboard of the squares a knight attacks from a given square.
+   *
+   * A knight jumps over pieces, so the result depends only on the square and
+   * not on what is on the board. Jumps that would land off the board are
+   * dropped, so a knight on a corner attacks only 2 squares and one in the
+   * center attacks 8. For example, a knight on a1 (square 0) attacks b3 and c2
+   * (squares 17 and 10).
+   *
+   * Precondition (checked with assert in debug builds): square is in the range
+   * 0-63 inclusive.
+   *
+   * @param square Index of the knight's square, in the range 0-63 inclusive.
+   * @return A bitboard with bit i set for each on-board square with index i
+   *         that a knight on square attacks.
+   */
+  static uint64_t knightAttacks(int square);
+
+  /**
+   * Returns a bitboard of the squares a bishop on a given square attacks.
+   *
+   * A bishop slides along the four diagonals. Each ray includes every empty
+   * square up to and including the first occupied square, then stops. Squares
+   * past that blocker are left out. A blocker of either color ends the ray and
+   * is itself included; piece color is not consulted.
+   *
+   * The result depends only on the square and the occupancy bitboard, so the
+   * same routine covers the diagonal moves of a queen.
+   *
+   * Precondition (checked with assert in debug builds): square is in the range
+   * 0-63 inclusive.
+   *
+   * @param square   Index of the bishop's square, in the range 0-63 inclusive.
+   * @param occupied Bitboard with bit i set for every square i that blocks a
+   *                 ray. Bits past the first blocker in each direction have no
+   *                 effect.
+   * @return A bitboard with bit i set for each square i the bishop attacks,
+   *         including the first occupied square on each diagonal.
+   */
+  static uint64_t bishopAttacks(int square, uint64_t occupied);
 
 private:
   // The piece on each square, indexed 0-63. Every square starts as
@@ -95,6 +136,31 @@ private:
    *         already empty.
    */
   Piece removePiece(int square);
+
+  /**
+   * Returns whether a square is occupied according to an occupancy bitboard.
+   *
+   * Precondition (checked with assert in debug builds): square is in the range
+   * 0-63 inclusive.
+   *
+   * @param square   Index of the square to test, in the range 0-63 inclusive.
+   * @param occupied Bitboard with bit i set for every occupied square i.
+   * @return true if bit square of occupied is set, false otherwise.
+   */
+  static bool squareIsOccupied(int square, uint64_t occupied);
+
+  /**
+   * Returns whether two pieces are the same color.
+   *
+   * Both pieces must be real pieces. Piece::Empty has no color, but
+   * colorIndex() gives it 0, the same as white, so passing it would wrongly
+   * match any white piece. This is not checked.
+   *
+   * @param p1 The first piece. Must not be Piece::Empty.
+   * @param p2 The second piece. Must not be Piece::Empty.
+   * @return true if both are white or both are black, false otherwise.
+   */
+  static bool sameColor(Piece p1, Piece p2);
 };
 
 #endif // BOARD_H
