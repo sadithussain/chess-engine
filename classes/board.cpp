@@ -4,27 +4,6 @@
 
 using namespace std;
 
-// Rank and file numbers, 0-based. Rank 1 is row 0 and file a is column 0, so
-// square = rank * 8 + file. Names are used instead of bare numbers in the
-// bounds checks.
-#define RANK_1 0
-#define RANK_2 1
-#define RANK_3 2
-#define RANK_4 3
-#define RANK_5 4
-#define RANK_6 5
-#define RANK_7 6
-#define RANK_8 7
-
-#define FILE_A 0
-#define FILE_B 1
-#define FILE_C 2
-#define FILE_D 3
-#define FILE_E 4
-#define FILE_F 5
-#define FILE_G 6
-#define FILE_H 7
-
 // Constructor: squares is already filled with Piece::Empty by the default
 // member initializer in board.h, and the bitboards are zero-initialized, so
 // there is nothing else to set up here.
@@ -62,7 +41,7 @@ Board Board::startingPosition() {
 
 // Returns the piece on a square by reading it straight from the square array.
 Piece Board::pieceAt(int square) const {
-  assert(square >= 0 && square < 64);
+  assert(validSquareIndex(square));
   return squares[square];
 }
 
@@ -71,7 +50,7 @@ Piece Board::pieceAt(int square) const {
 void Board::putPiece(Piece piece, int square) {
   // Catch bad input early: the square must be on the board, and the target
   // square must be empty so we don't leave stale bits in the bitboards.
-  assert(square >= 0 && square < 64);
+  assert(validSquareIndex(square));
   assert(squares[square] == Piece::Empty);
 
   // Look up which type and color bitboards this piece belongs to.
@@ -126,7 +105,7 @@ Piece Board::removePiece(int square) {
 // Knights jump over pieces, so the result depends only on the square.
 uint64_t Board::knightAttacks(int square) {
   // Catch bad input early: the square must be on the board.
-  assert(square >= 0 && square < 64);
+  assert(validSquareIndex(square));
 
   // The eight L-shaped jumps a knight can make, as {rank change, file change}
   // pairs. They are listed in order around the square.
@@ -163,7 +142,7 @@ uint64_t Board::knightAttacks(int square) {
 // Returns true if the square's bit is set in the occupied bitboard.
 bool Board::squareIsOccupied(int square, uint64_t occupied) {
   // Catch bad input early: shifting by 64 or more bits is undefined behavior.
-  assert(square >= 0 && square < 64);
+  assert(validSquareIndex(square));
 
   // Mask with only this square's bit set, then keep just that bit of occupied.
   // The result is non-zero exactly when the square is occupied.
@@ -175,7 +154,7 @@ bool Board::squareIsOccupied(int square, uint64_t occupied) {
 // occupied square, then stops. A blocker of either color is included.
 uint64_t Board::bishopAttacks(int square, uint64_t occupied) {
   // Catch bad input early: the square must be on the board.
-  assert(square >= 0 && square < 64);
+  assert(validSquareIndex(square));
 
   // The four diagonal directions, as {rank change, file change} pairs.
   constexpr array<array<int, 2>, 4> bishopMoves{
@@ -221,7 +200,7 @@ uint64_t Board::bishopAttacks(int square, uint64_t occupied) {
 // occupied square, then stops. A blocker of either color is included.
 uint64_t Board::rookAttacks(int square, uint64_t occupied) {
   // Catch bad input early: the square must be on the board.
-  assert(square >= 0 && square < 64);
+  assert(validSquareIndex(square));
 
   // The four orthogonal directions, as {rank change, file change} pairs.
   constexpr array<array<int, 2>, 4> rookMoves{
@@ -269,7 +248,7 @@ uint64_t Board::rookAttacks(int square, uint64_t occupied) {
 // attack sets for the same square and occupancy.
 uint64_t Board::queenAttacks(int square, uint64_t occupied) {
   // Catch bad input early: the square must be on the board.
-  assert(square >= 0 && square < 64);
+  assert(validSquareIndex(square));
 
   // A queen moves like a rook and a bishop combined, so its attacks are the
   // union of the two sliding attack sets from the same square and occupancy.
@@ -283,7 +262,7 @@ uint64_t Board::queenAttacks(int square, uint64_t occupied) {
 // dropped, and the result does not depend on occupancy.
 uint64_t Board::kingAttacks(int square) {
   // Catch bad input early: the square must be on the board.
-  assert(square >= 0 && square < 64);
+  assert(validSquareIndex(square));
 
   // The eight adjacent squares, as {rank change, file change} pairs.
   constexpr array<array<int, 2>, 8> kingMoves{
@@ -322,7 +301,7 @@ uint64_t Board::kingAttacks(int square) {
 uint64_t Board::pawnAttacks(int square, Color color) {
   // Catch bad input early: the square must be on the board, and the color must
   // color must be Color::White or Color::Black.
-  assert(square >= 0 && square < 64);
+  assert(validSquareIndex(square));
   assert(color == Color::White || color == Color::Black);
 
   // The two diagonal capture directions, given as file changes. A pawn always
@@ -379,7 +358,7 @@ uint64_t Board::getOccupiedBitboard() const {
 bool Board::isSquareAttacked(int square, Color byColor) const {
   // Catch bad input early: the square must be on the board, and the color must
   // byColor must be Color::White or Color::Black.
-  assert(square >= 0 && square < 64);
+  assert(validSquareIndex(square));
   assert(byColor == Color::White || byColor == Color::Black);
 
   // Blockers for the sliding rays. A piece of either color ends a ray.
@@ -503,3 +482,25 @@ vector<int> Board::getOccupiedSquares(uint64_t bitboard) {
   }
   return occupiedSquares;
 }
+
+// Returns true if the square is on the starting rank for a pawn of the given
+// color. Pawns begin on rank 2 for white and rank 7 for black, and only a pawn
+// still on its starting rank may push two squares.
+bool Board::pawnStartingRank(int square, Color color) {
+  // Catch bad input early: the square must be on the board, and the color must
+  // be Color::White or Color::Black.
+  assert(validSquareIndex(square));
+  assert(color == Color::White || color == Color::Black);
+
+  // Split out the rank (row, 0-7) from the square index; the file does not
+  // matter here.
+  int rank = square / 8;
+
+  // White pawns start on rank 2 and black pawns on rank 7.
+  return rank == (color == Color::White ? RANK_2 : RANK_7);
+}
+
+// Returns true if the index refers to a square on the board, that is, one in
+// the range 0-63 inclusive. This is the range check the other square routines
+// assert on.
+bool Board::validSquareIndex(int square) { return square >= 0 && square < 64; }

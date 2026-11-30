@@ -7,6 +7,27 @@
 #include <cstdint>
 #include <vector>
 
+// Rank and file numbers, 0-based. Rank 1 is row 0 and file a is column 0, so
+// square = rank * 8 + file. Names are used instead of bare numbers in the
+// bounds checks.
+#define RANK_1 0
+#define RANK_2 1
+#define RANK_3 2
+#define RANK_4 3
+#define RANK_5 4
+#define RANK_6 5
+#define RANK_7 6
+#define RANK_8 7
+
+#define FILE_A 0
+#define FILE_B 1
+#define FILE_C 2
+#define FILE_D 3
+#define FILE_E 4
+#define FILE_F 5
+#define FILE_G 6
+#define FILE_H 7
+
 class Board {
 public:
   /**
@@ -358,6 +379,50 @@ public:
    */
   static std::vector<int> getOccupiedSquares(uint64_t bitboard);
 
+  /**
+   * Returns whether a square is on the pawn starting rank for a color.
+   *
+   * Pawns begin the game on rank 2 (RANK_2) for white and rank 7 (RANK_7) for
+   * black. A pawn may push two squares only from its starting rank, so callers
+   * use this to decide whether a double push is allowed. Only the rank of the
+   * square is considered; the file does not matter.
+   *
+   * Preconditions (checked with assert in debug builds):
+   *  - square is in the range 0-63 inclusive.
+   *  - color is Color::White or Color::Black.
+   *
+   * @param square Index of the square to test, in the range 0-63 inclusive.
+   * @param color  Color of the pawn. White starts on rank 2 and black on rank
+   *               7. Must be Color::White or Color::Black.
+   * @return true if square is on the starting rank for a pawn of color.
+   */
+  static bool pawnStartingRank(int square, Color color);
+
+  /**
+   * Returns whether a square is occupied according to an occupancy bitboard.
+   *
+   * Precondition (checked with assert in debug builds): square is in the range
+   * 0-63 inclusive.
+   *
+   * @param square   Index of the square to test, in the range 0-63 inclusive.
+   * @param occupied Bitboard with bit i set for every occupied square i.
+   * @return true if bit square of occupied is set, false otherwise.
+   */
+  static bool squareIsOccupied(int square, uint64_t occupied);
+
+  /**
+   * Returns whether a square is valid.
+   *
+   * A square is valid if it is in the range 0-63 inclusive. This is the range
+   * check the other square routines assert on, so callers can test an index
+   * before using it instead of repeating the comparison.
+   *
+   * @param square Index to test. May be any int, including values outside the
+   *               range 0-63.
+   * @return true if square is in the range 0-63 inclusive, false otherwise.
+   */
+  static bool validSquareIndex(int square);
+
 private:
   // The piece on each square, indexed 0-63. Every square starts as
   // Piece::Empty. See piece.h for how Piece values are encoded.
@@ -386,18 +451,6 @@ private:
    *         already empty.
    */
   Piece removePiece(int square);
-
-  /**
-   * Returns whether a square is occupied according to an occupancy bitboard.
-   *
-   * Precondition (checked with assert in debug builds): square is in the range
-   * 0-63 inclusive.
-   *
-   * @param square   Index of the square to test, in the range 0-63 inclusive.
-   * @param occupied Bitboard with bit i set for every occupied square i.
-   * @return true if bit square of occupied is set, false otherwise.
-   */
-  static bool squareIsOccupied(int square, uint64_t occupied);
 
   /**
    * Returns the index of the king of a given color.
