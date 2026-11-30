@@ -7,8 +7,6 @@
 #include <cstdint>
 #include <vector>
 
-using namespace std;
-
 class Board {
 public:
   /**
@@ -254,19 +252,125 @@ public:
    */
   void putPiece(Piece piece, int square);
 
+  /**
+   * Returns a bitboard of the knights of a given color.
+   *
+   * Bit i is set exactly when square i holds a knight of side.
+   *
+   * @param side Color of the knights to find. Must be Color::White or
+   *             Color::Black.
+   * @return A bitboard with bit i set for each square i holding a knight of
+   *         side.
+   */
+  uint64_t getKnightBitboard(Color side) const;
+
+  /**
+   * Returns a bitboard of the bishops of a given color.
+   *
+   * Bit i is set exactly when square i holds a bishop of side.
+   *
+   * @param side Color of the bishops to find. Must be Color::White or
+   *             Color::Black.
+   * @return A bitboard with bit i set for each square i holding a bishop of
+   *         side.
+   */
+  uint64_t getBishopBitboard(Color side) const;
+
+  /**
+   * Returns a bitboard of the rooks of a given color.
+   *
+   * Bit i is set exactly when square i holds a rook of side.
+   *
+   * @param side Color of the rooks to find. Must be Color::White or
+   *             Color::Black.
+   * @return A bitboard with bit i set for each square i holding a rook of
+   *         side.
+   */
+  uint64_t getRookBitboard(Color side) const;
+
+  /**
+   * Returns a bitboard of the queens of a given color.
+   *
+   * Bit i is set exactly when square i holds a queen of side.
+   *
+   * @param side Color of the queens to find. Must be Color::White or
+   *             Color::Black.
+   * @return A bitboard with bit i set for each square i holding a queen of
+   *         side.
+   */
+  uint64_t getQueenBitboard(Color side) const;
+
+  /**
+   * Returns a bitboard of the king of a given color.
+   *
+   * Bit i is set exactly when square i holds a king of side. A normal game
+   * has one king per side, so the result usually has a single bit set. The
+   * result is 0 if side has no king on the board.
+   *
+   * @param side Color of the king to find. Must be Color::White or
+   *             Color::Black.
+   * @return A bitboard with bit i set for each square i holding a king of
+   *         side.
+   */
+  uint64_t getKingBitboard(Color side) const;
+
+  /**
+   * Returns a bitboard of the pawns of a given color.
+   *
+   * Bit i is set exactly when square i holds a pawn of side.
+   *
+   * @param side Color of the pawns to find. Must be Color::White or
+   *             Color::Black.
+   * @return A bitboard with bit i set for each square i holding a pawn of
+   *         side.
+   */
+  uint64_t getPawnBitboard(Color side) const;
+
+  /**
+   * Returns a bitboard of every white piece.
+   *
+   * Bit i is set exactly when square i holds a white piece of any type.
+   *
+   * @return A bitboard with bit i set for each square i holding a white piece.
+   */
+  uint64_t getWhiteBitboard() const;
+
+  /**
+   * Returns a bitboard of every black piece.
+   *
+   * Bit i is set exactly when square i holds a black piece of any type.
+   *
+   * @return A bitboard with bit i set for each square i holding a black piece.
+   */
+  uint64_t getBlackBitboard() const;
+
+  /**
+   * Returns the indices of every set bit in a bitboard.
+   *
+   * Each square i whose bit is set in bitboard contributes i to the result.
+   * The indices are returned in ascending order, so the square with the
+   * lowest index comes first. The result is empty when bitboard is 0.
+   *
+   * @param bitboard Bitboard to scan. Bit i corresponds to square i, where
+   *                 square = rank * 8 + file.
+   * @return A vector of square indices (0-63), one for each set bit in
+   *         bitboard, in ascending order.
+   */
+  static std::vector<int> getOccupiedSquares(uint64_t bitboard);
+
 private:
   // The piece on each square, indexed 0-63. Every square starts as
   // Piece::Empty. See piece.h for how Piece values are encoded.
-  array<Piece, 64> squares{Piece::Empty};
+  std::array<Piece, 64> squares{Piece::Empty};
 
   // One bitboard per piece type, regardless of color. Bit i of types[t] is set
   // if square i holds a piece of type t. Indexed by typeIndex():
   // 0 = pawn, 1 = knight, 2 = bishop, 3 = rook, 4 = queen, 5 = king.
-  array<uint64_t, 6> types{};
+  std::array<uint64_t, 6> types{};
 
   // One bitboard per color. Bit i of colors[c] is set if square i holds a piece
   // of color c. Indexed by colorIndex(): 0 = white, 1 = black.
-  array<uint64_t, 2> colors{};
+  std::array<uint64_t, 2> colors{};
 
   /**
    * Removes whatever piece is on a square and updates the bitboards to match.

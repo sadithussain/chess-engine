@@ -2,6 +2,8 @@
 #include <bit>
 #include <cassert>
 
+using namespace std;
+
 // Rank and file numbers, 0-based. Rank 1 is row 0 and file a is column 0, so
 // square = rank * 8 + file. Names are used instead of bare numbers in the
 // bounds checks.
@@ -361,9 +363,10 @@ uint64_t Board::pawnAttacks(int square, Color color) {
 }
 
 // Returns the union of the white and black color bitboards. Bit i is set
-// exactly when square i holds a piece. colors[0] is white and colors[1] is
-// black, matching colorIndex().
-uint64_t Board::getOccupiedBitboard() const { return colors[0] | colors[1]; }
+// exactly when square i holds a piece.
+uint64_t Board::getOccupiedBitboard() const {
+  return getWhiteBitboard() | getBlackBitboard();
+}
 
 // Returns true if any piece of byColor attacks the given square.
 //
@@ -382,19 +385,13 @@ bool Board::isSquareAttacked(int square, Color byColor) const {
   // Blockers for the sliding rays. A piece of either color ends a ray.
   uint64_t occupied = getOccupiedBitboard();
 
-  // Pieces of the attacking color. Color::White and Color::Black convert to the
-  // same indices colorIndex() uses for the colors array.
-  const uint64_t colorBoard = colors[static_cast<uint8_t>(byColor)];
-
-  // Split that side into one bitboard per piece type. The indices match
-  // typeIndex(): 0 = pawn, 1 = knight, 2 = bishop, 3 = rook, 4 = queen,
-  // 5 = king.
-  uint64_t pawns = types[0] & colorBoard;
-  uint64_t knights = types[1] & colorBoard;
-  uint64_t bishops = types[2] & colorBoard;
-  uint64_t rooks = types[3] & colorBoard;
-  uint64_t queens = types[4] & colorBoard;
-  uint64_t kings = types[5] & colorBoard;
+  // One bitboard per piece type for the attacking color.
+  uint64_t pawns = getPawnBitboard(byColor);
+  uint64_t knights = getKnightBitboard(byColor);
+  uint64_t bishops = getBishopBitboard(byColor);
+  uint64_t rooks = getRookBitboard(byColor);
+  uint64_t queens = getQueenBitboard(byColor);
+  uint64_t kings = getKingBitboard(byColor);
 
   // A pawn attacks one rank forward, so the pawns that can capture onto this
   // square sit one rank behind it. Those squares are exactly the attack map of
@@ -413,16 +410,15 @@ bool Board::isSquareAttacked(int square, Color byColor) const {
          (rookAttacks(square, occupied) & (rooks | queens)) != 0;
 }
 
-// Returns the index of the king of the given color. The king bitboard is
-// intersected with that color's bitboard, which leaves exactly one bit when
-// there is exactly one king. Its index is the square.
+// Returns the index of the king of the given color. The king bitboard has
+// exactly one bit set when there is exactly one king. Its index is the square.
 int Board::getKingSquare(Color side) const {
   // side must be Color::White or Color::Black. Any other value would index
   // past the end of the colors array.
   assert(side == Color::White || side == Color::Black);
 
   // Keep only the kings of this color.
-  uint64_t kingBoard = colors[static_cast<uint8_t>(side)] & types[5];
+  uint64_t kingBoard = getKingBitboard(side);
 
   // Exactly one king. Zero or several kings would make the square ambiguous.
   assert(std::has_single_bit(kingBoard));
@@ -445,4 +441,65 @@ bool Board::inCheck(Color side) const {
   // and a black king from white pieces.
   return isSquareAttacked(kingSquare,
                           side == Color::White ? Color::Black : Color::White);
+}
+
+// Returns a bitboard of the knights of the given color. The knight type
+// bitboard is intersected with that color's bitboard, so only knights of side
+// remain.
+uint64_t Board::getKnightBitboard(Color side) const {
+  return types[1] & colors[static_cast<uint8_t>(side)];
+}
+
+// Returns a bitboard of the bishops of the given color. The bishop type
+// bitboard is intersected with that color's bitboard.
+uint64_t Board::getBishopBitboard(Color side) const {
+  return types[2] & colors[static_cast<uint8_t>(side)];
+}
+
+// Returns a bitboard of the rooks of the given color. The rook type bitboard is
+// intersected with that color's bitboard.
+uint64_t Board::getRookBitboard(Color side) const {
+  return types[3] & colors[static_cast<uint8_t>(side)];
+}
+
+// Returns a bitboard of the queens of the given color. The queen type bitboard
+// is intersected with that color's bitboard.
+uint64_t Board::getQueenBitboard(Color side) const {
+  return types[4] & colors[static_cast<uint8_t>(side)];
+}
+
+// Returns a bitboard of the king of the given color. The result is 0 if that
+// side has no king on the board.
+uint64_t Board::getKingBitboard(Color side) const {
+  return types[5] & colors[static_cast<uint8_t>(side)];
+}
+
+// Returns a bitboard of the pawns of the given color. The pawn type bitboard is
+// intersected with that color's bitboard.
+uint64_t Board::getPawnBitboard(Color side) const {
+  return types[0] & colors[static_cast<uint8_t>(side)];
+}
+
+// Returns a bitboard of every white piece. colors[0] is the white color
+// bitboard, which matches colorIndex() for Color::White.
+uint64_t Board::getWhiteBitboard() const { return colors[0]; }
+
+// Returns a bitboard of every black piece. colors[1] is the black color
+// bitboard, which matches colorIndex() for Color::Black.
+uint64_t Board::getBlackBitboard() const { return colors[1]; }
+
+// Collects the index of every set bit in bitboard, in ascending order. Each
+// iteration finds the lowest set bit, records its square, and clears it, so the
+// loop runs once per occupied square rather than once per bit position.
+vector<int> Board::getOccupiedSquares(uint64_t bitboard) {
+  vector<int> occupiedSquares;
+  while (bitboard != 0) {
+    // Index of the lowest set bit. bitboard is nonzero here, so this is 0-63.
+    int square = countr_zero(bitboard);
+    occupiedSquares.push_back(square);
+    // Clear the lowest set bit so the next iteration finds the next occupied
+    // square.
+    bitboard &= ~(uint64_t(1) << square);
+  }
+  return occupiedSquares;
 }
