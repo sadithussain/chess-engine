@@ -193,7 +193,7 @@ vector<Move> movegen::generatePawnMoves(const Board &board, Color side) {
     uint64_t attacks = Board::pawnAttacks(from, side) & enemyBitboard;
     vector<int> attackSquares = Board::getOccupiedSquares(attacks);
     for (int to : attackSquares) {
-      moves.push_back(Move{from, to});
+      appendPawnMove(moves, from, to, side);
     }
 
     // One-square push. Skip the pawn entirely if the square ahead is off the
@@ -204,7 +204,7 @@ vector<Move> movegen::generatePawnMoves(const Board &board, Color side) {
         Board::squareIsOccupied(one, occupiedBitboard)) {
       continue;
     }
-    moves.push_back(Move{from, one});
+    appendPawnMove(moves, from, one, side);
 
     // Two-square push, allowed only from the pawn's starting rank. The square
     // one ahead is already known empty, so only the landing square is tested.
@@ -218,4 +218,61 @@ vector<Move> movegen::generatePawnMoves(const Board &board, Color side) {
   }
 
   return moves;
+}
+
+void movegen::appendPawnMove(vector<Move> &moves, int from, int to,
+                             Color side) {
+  int toRank = to / 8;
+
+  if ((toRank == RANK_8 && side == Color::White) ||
+      (toRank == RANK_1 && side == Color::Black)) {
+    moves.push_back(
+        Move{from, to,
+             side == Color::White ? Piece::WhiteQueen : Piece::BlackQueen});
+    moves.push_back(Move{
+        from, to, side == Color::White ? Piece::WhiteRook : Piece::BlackRook});
+    moves.push_back(
+        Move{from, to,
+             side == Color::White ? Piece::WhiteBishop : Piece::BlackBishop});
+    moves.push_back(
+        Move{from, to,
+             side == Color::White ? Piece::WhiteKnight : Piece::BlackKnight});
+  } else {
+    moves.push_back(Move{from, to});
+  }
+}
+
+vector<Move> movegen::generatePseudoLegalMoves(const Board &board, Color side) {
+  vector<Move> moves;
+
+  vector<Move> knightMoves = generateKnightMoves(board, side);
+  vector<Move> bishopMoves = generateBishopMoves(board, side);
+  vector<Move> rookMoves = generateRookMoves(board, side);
+  vector<Move> queenMoves = generateQueenMoves(board, side);
+  vector<Move> kingMoves = generateKingMoves(board, side);
+  vector<Move> pawnMoves = generatePawnMoves(board, side);
+
+  moves.insert(moves.end(), knightMoves.begin(), knightMoves.end());
+  moves.insert(moves.end(), bishopMoves.begin(), bishopMoves.end());
+  moves.insert(moves.end(), rookMoves.begin(), rookMoves.end());
+  moves.insert(moves.end(), queenMoves.begin(), queenMoves.end());
+  moves.insert(moves.end(), kingMoves.begin(), kingMoves.end());
+  moves.insert(moves.end(), pawnMoves.begin(), pawnMoves.end());
+
+  return moves;
+}
+
+vector<Move> movegen::generateLegalMoves(const Board &board, Color side) {
+  vector<Move> pseudoLegalMoves = generatePseudoLegalMoves(board, side);
+  vector<Move> legalMoves;
+
+  for (const Move &move : pseudoLegalMoves) {
+    Board tempBoard = board;
+    tempBoard.makeMove(move);
+    if (!tempBoard.inCheck(side)) {
+      legalMoves.push_back(move);
+    }
+  }
+
+  return legalMoves;
 }

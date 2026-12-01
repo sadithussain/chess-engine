@@ -6,7 +6,7 @@
 #   mingw32-make clean    Delete the build/ folder
 #
 # Adding files needs no Makefile changes:
-#   - Any .cpp under classes/ is compiled and linked into every test.
+#   - Any .cpp under classes/ or namespaces/ is compiled and linked into every test.
 #   - Any file named *_test.cpp under test/ becomes its own test program.
 
 CXX      ?= g++
@@ -37,7 +37,7 @@ endif
 # subfolders.
 rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
 
-LIB_SRCS  := $(call rwildcard,classes,*.cpp)
+LIB_SRCS  := $(call rwildcard,classes,*.cpp) $(call rwildcard,namespaces,*.cpp)
 LIB_OBJS  := $(LIB_SRCS:%.cpp=$(BUILD)/%.o)
 TEST_SRCS := $(call rwildcard,test,*_test.cpp)
 TEST_BINS := $(TEST_SRCS:%.cpp=$(BUILD)/%$(EXE))

@@ -3,6 +3,7 @@
 
 #include "../enums/color.h"
 #include "../enums/piece.h"
+#include "../structs/move.h"
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -422,6 +423,8 @@ public:
    * @return true if square is in the range 0-63 inclusive, false otherwise.
    */
   static bool validSquareIndex(int square);
+
+  void makeMove(const Move &move);
 
 private:
   // The piece on each square, indexed 0-63. Every square starts as

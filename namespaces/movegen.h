@@ -142,7 +142,11 @@ std::vector<Move> generatePawnMoves(const Board &board, Color side);
  *              Color::Black.
  * @return A vector of every pseudo-legal move for side, in no particular order.
  */
-std::vector<Move> generateAllMoves(const Board &board, Color side);
+std::vector<Move> generatePseudoLegalMoves(const Board &board, Color side);
+
+void appendPawnMove(std::vector<Move> &moves, int from, int to, Color side);
+
+std::vector<Move> generateLegalMoves(const Board &board, Color side);
 } // namespace movegen
 
 #endif // MOVEGEN_H

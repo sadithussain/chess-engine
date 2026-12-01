@@ -504,3 +504,11 @@ bool Board::pawnStartingRank(int square, Color color) {
 // the range 0-63 inclusive. This is the range check the other square routines
 // assert on.
 bool Board::validSquareIndex(int square) { return square >= 0 && square < 64; }
+
+void Board::makeMove(const Move &move) {
+  const Piece fromPiece = removePiece(move.from);
+  removePiece(move.to);
+  const Piece placedPiece =
+      move.promotion == Piece::Empty ? fromPiece : move.promotion;
+  putPiece(placedPiece, move.to);
+}
