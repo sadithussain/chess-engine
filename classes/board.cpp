@@ -17,6 +17,9 @@ Board::Board() {}
 // and the kings share the e-file.
 Board Board::startingPosition() {
   Board board;
+  // Both sides start able to castle on either wing. No en passant square is
+  // set, because the optional starts empty.
+  board.castlingRights.fill(CastlingRights{true, true});
 
   // Piece order on the back rank from file a to file h. Each array is indexed
   // by file.
@@ -300,9 +303,9 @@ uint64_t Board::kingAttacks(int square) {
 // dropped, and the result does not depend on occupancy.
 uint64_t Board::pawnAttacks(int square, Color color) {
   // Catch bad input early: the square must be on the board, and the color must
-  // color must be Color::White or Color::Black.
+  // be Color::White or Color::Black.
   assert(validSquareIndex(square));
-  assert(color == Color::White || color == Color::Black);
+  validColorIndex(color);
 
   // The two diagonal capture directions, given as file changes. A pawn always
   // captures one file to the left or right, so only the file varies here. The
@@ -356,10 +359,10 @@ uint64_t Board::getOccupiedBitboard() const {
 // a pawn of the other color attacks. Sliding rays use the full occupancy, and
 // queens are tested on both the bishop rays and the rook rays.
 bool Board::isSquareAttacked(int square, Color byColor) const {
-  // Catch bad input early: the square must be on the board, and the color must
-  // byColor must be Color::White or Color::Black.
+  // Catch bad input early: the square must be on the board, and byColor must
+  // be Color::White or Color::Black.
   assert(validSquareIndex(square));
-  assert(byColor == Color::White || byColor == Color::Black);
+  validColorIndex(byColor);
 
   // Blockers for the sliding rays. A piece of either color ends a ray.
   uint64_t occupied = getOccupiedBitboard();
@@ -392,9 +395,8 @@ bool Board::isSquareAttacked(int square, Color byColor) const {
 // Returns the index of the king of the given color. The king bitboard has
 // exactly one bit set when there is exactly one king. Its index is the square.
 int Board::getKingSquare(Color side) const {
-  // side must be Color::White or Color::Black. Any other value would index
-  // past the end of the colors array.
-  assert(side == Color::White || side == Color::Black);
+  // Any other color would index past the end of the colors array.
+  validColorIndex(side);
 
   // Keep only the kings of this color.
   uint64_t kingBoard = getKingBitboard(side);
@@ -410,8 +412,7 @@ int Board::getKingSquare(Color side) const {
 // Returns true if the king of the given color is attacked by the opposite
 // color. The king's square is found first, then tested as an attack target.
 bool Board::inCheck(Color side) const {
-  // side must be Color::White or Color::Black.
-  assert(side == Color::White || side == Color::Black);
+  validColorIndex(side);
 
   // Locate the king. getKingSquare() checks that exactly one king exists.
   int kingSquare = getKingSquare(side);
@@ -426,46 +427,54 @@ bool Board::inCheck(Color side) const {
 // bitboard is intersected with that color's bitboard, so only knights of side
 // remain.
 uint64_t Board::getKnightBitboard(Color side) const {
-  return types[1] & colors[static_cast<uint8_t>(side)];
+  validColorIndex(side);
+  return types[1] & colors[colorIndex(side)];
 }
 
 // Returns a bitboard of the bishops of the given color. The bishop type
 // bitboard is intersected with that color's bitboard.
 uint64_t Board::getBishopBitboard(Color side) const {
-  return types[2] & colors[static_cast<uint8_t>(side)];
+  validColorIndex(side);
+  return types[2] & colors[colorIndex(side)];
 }
 
 // Returns a bitboard of the rooks of the given color. The rook type bitboard is
 // intersected with that color's bitboard.
 uint64_t Board::getRookBitboard(Color side) const {
-  return types[3] & colors[static_cast<uint8_t>(side)];
+  validColorIndex(side);
+  return types[3] & colors[colorIndex(side)];
 }
 
 // Returns a bitboard of the queens of the given color. The queen type bitboard
 // is intersected with that color's bitboard.
 uint64_t Board::getQueenBitboard(Color side) const {
-  return types[4] & colors[static_cast<uint8_t>(side)];
+  validColorIndex(side);
+  return types[4] & colors[colorIndex(side)];
 }
 
 // Returns a bitboard of the king of the given color. The result is 0 if that
 // side has no king on the board.
 uint64_t Board::getKingBitboard(Color side) const {
-  return types[5] & colors[static_cast<uint8_t>(side)];
+  validColorIndex(side);
+  return types[5] & colors[colorIndex(side)];
 }
 
 // Returns a bitboard of the pawns of the given color. The pawn type bitboard is
 // intersected with that color's bitboard.
 uint64_t Board::getPawnBitboard(Color side) const {
-  return types[0] & colors[static_cast<uint8_t>(side)];
+  validColorIndex(side);
+  return types[0] & colors[colorIndex(side)];
 }
 
-// Returns a bitboard of every white piece. colors[0] is the white color
-// bitboard, which matches colorIndex() for Color::White.
-uint64_t Board::getWhiteBitboard() const { return colors[0]; }
+// Returns a bitboard of every white piece.
+uint64_t Board::getWhiteBitboard() const {
+  return colors[colorIndex(Color::White)];
+}
 
-// Returns a bitboard of every black piece. colors[1] is the black color
-// bitboard, which matches colorIndex() for Color::Black.
-uint64_t Board::getBlackBitboard() const { return colors[1]; }
+// Returns a bitboard of every black piece.
+uint64_t Board::getBlackBitboard() const {
+  return colors[colorIndex(Color::Black)];
+}
 
 // Collects the index of every set bit in bitboard, in ascending order. Each
 // iteration finds the lowest set bit, records its square, and clears it, so the
@@ -490,7 +499,7 @@ bool Board::pawnStartingRank(int square, Color color) {
   // Catch bad input early: the square must be on the board, and the color must
   // be Color::White or Color::Black.
   assert(validSquareIndex(square));
-  assert(color == Color::White || color == Color::Black);
+  validColorIndex(color);
 
   // Split out the rank (row, 0-7) from the square index; the file does not
   // matter here.
@@ -505,10 +514,115 @@ bool Board::pawnStartingRank(int square, Color color) {
 // assert on.
 bool Board::validSquareIndex(int square) { return square >= 0 && square < 64; }
 
+// Applies a move that was already accepted as legal. The mover is lifted, a
+// capture (including en passant) is removed, a castling rook is slid beside the
+// king, and the piece is placed on the destination. Castling rights and the en
+// passant square are updated to match.
 void Board::makeMove(const Move &move) {
+  // Lift the mover. Its type decides the special cases below.
   const Piece fromPiece = removePiece(move.from);
-  removePiece(move.to);
+  const bool pawn =
+      fromPiece == Piece::WhitePawn || fromPiece == Piece::BlackPawn;
+  const bool king =
+      fromPiece == Piece::WhiteKing || fromPiece == Piece::BlackKing;
+  const Color side = static_cast<Color>(colorIndex(fromPiece));
+  // One rank forward as a square-index change: up for white, down for black.
+  const int step = side == Color::White ? 8 : -8;
+
+  // A diagonal pawn step onto the en passant square captures the pawn one rank
+  // behind the empty landing square. Every other capture is on move.to.
+  int captureSquare = move.to;
+  if (pawn && enPassantSquare == move.to && move.from % 8 != move.to % 8 &&
+      pieceAt(move.to) == Piece::Empty) {
+    captureSquare = move.to - step;
+  }
+  const Piece captured = removePiece(captureSquare);
+
+  if (king) {
+    // Moving the king loses both castling rights.
+    clearKingsideCastlingRight(side);
+    clearQueensideCastlingRight(side);
+    const int home = (side == Color::White ? RANK_1 : RANK_8) * 8 + FILE_E;
+    // Kingside: the h-file rook slides to the f-file, beside the king on g.
+    // Queenside: the a-file rook slides to the d-file, beside the king on c.
+    if (move.from == home && move.to == home + 2) {
+      putPiece(removePiece(home + 3), home + 1);
+    } else if (move.from == home && move.to == home - 2) {
+      putPiece(removePiece(home - 4), home - 1);
+    }
+  }
+  // A rook that leaves its corner, or is captured there, loses that wing.
+  clearCastlingRightForRook(fromPiece, move.from);
+  clearCastlingRightForRook(captured, captureSquare);
+
+  // An empty promotion field means the piece stays what it was.
   const Piece placedPiece =
       move.promotion == Piece::Empty ? fromPiece : move.promotion;
   putPiece(placedPiece, move.to);
+
+  // A two-square pawn push leaves the skipped square as the en passant target.
+  // Every other move clears it.
+  if (pawn && move.to - move.from == 2 * step) {
+    setEnPassantSquare(move.from + step);
+  } else {
+    clearEnPassantSquare();
+  }
+}
+
+// Drops the queenside right when a rook leaves or is taken on the a-file, and
+// the kingside right for the h-file. Other pieces and other squares do nothing.
+void Board::clearCastlingRightForRook(Piece piece, int square) {
+  if (piece != Piece::WhiteRook && piece != Piece::BlackRook)
+    return;
+  const Color side = static_cast<Color>(colorIndex(piece));
+  const int rank = side == Color::White ? RANK_1 : RANK_8;
+  // The a-file rook is queenside and the h-file rook is kingside.
+  if (square == rank * 8 + FILE_A)
+    clearQueensideCastlingRight(side);
+  else if (square == rank * 8 + FILE_H)
+    clearKingsideCastlingRight(side);
+}
+
+// True while an en passant target square is set.
+bool Board::hasEnPassantSquare() const { return enPassantSquare.has_value(); }
+
+// The en passant target square. Call only when hasEnPassantSquare() is true.
+int Board::getEnPassantSquare() const { return enPassantSquare.value(); }
+
+// Records the square a pawn skipped, which the opponent may capture onto.
+void Board::setEnPassantSquare(int square) {
+  assert(validSquareIndex(square));
+  enPassantSquare = square;
+}
+
+// Clears the en passant target. Most moves do this.
+void Board::clearEnPassantSquare() { enPassantSquare.reset(); }
+
+// True while this side may still castle kingside.
+bool Board::hasKingsideCastlingRight(Color side) const {
+  validColorIndex(side);
+  return castlingRights[colorIndex(side)].kingSide;
+}
+
+// True while this side may still castle queenside.
+bool Board::hasQueensideCastlingRight(Color side) const {
+  validColorIndex(side);
+  return castlingRights[colorIndex(side)].queenSide;
+}
+
+// Forgets the kingside castling right for this side.
+void Board::clearKingsideCastlingRight(Color side) {
+  validColorIndex(side);
+  castlingRights[colorIndex(side)].kingSide = false;
+}
+
+// Forgets the queenside castling right for this side.
+void Board::clearQueensideCastlingRight(Color side) {
+  validColorIndex(side);
+  castlingRights[colorIndex(side)].queenSide = false;
+}
+
+// Any other color would index past the end of the per-color arrays.
+void Board::validColorIndex(Color side) {
+  assert(side == Color::White || side == Color::Black);
 }

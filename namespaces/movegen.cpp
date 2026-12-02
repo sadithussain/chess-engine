@@ -1,13 +1,12 @@
 #include "movegen.h"
-#include <cassert>
+#include <algorithm>
 
 using namespace std;
 
 // Generates pseudo-legal knight moves by walking each knight's attack map and
 // dropping squares occupied by friendly pieces.
 vector<Move> movegen::generateKnightMoves(const Board &board, Color side) {
-  // side must be Color::White or Color::Black.
-  assert(side == Color::White || side == Color::Black);
+  Board::validColorIndex(side);
   vector<Move> moves;
 
   // The squares holding knights of this color, one iteration each below.
@@ -35,8 +34,7 @@ vector<Move> movegen::generateKnightMoves(const Board &board, Color side) {
 // map for the current occupancy and dropping squares occupied by friendly
 // pieces.
 vector<Move> movegen::generateBishopMoves(const Board &board, Color side) {
-  // side must be Color::White or Color::Black.
-  assert(side == Color::White || side == Color::Black);
+  Board::validColorIndex(side);
   vector<Move> moves;
 
   // The squares holding bishops of this color, one iteration each below.
@@ -69,8 +67,7 @@ vector<Move> movegen::generateBishopMoves(const Board &board, Color side) {
 // map for the current occupancy and dropping squares occupied by friendly
 // pieces.
 vector<Move> movegen::generateRookMoves(const Board &board, Color side) {
-  // side must be Color::White or Color::Black.
-  assert(side == Color::White || side == Color::Black);
+  Board::validColorIndex(side);
   vector<Move> moves;
 
   // The squares holding rooks of this color, one iteration each below.
@@ -103,8 +100,7 @@ vector<Move> movegen::generateRookMoves(const Board &board, Color side) {
 // map for the current occupancy and dropping squares occupied by friendly
 // pieces.
 vector<Move> movegen::generateQueenMoves(const Board &board, Color side) {
-  // side must be Color::White or Color::Black.
-  assert(side == Color::White || side == Color::Black);
+  Board::validColorIndex(side);
   vector<Move> moves;
 
   // The squares holding queens of this color, one iteration each below.
@@ -135,10 +131,10 @@ vector<Move> movegen::generateQueenMoves(const Board &board, Color side) {
 }
 
 // Generates pseudo-legal king moves by walking the king's one-square attack map
-// and dropping squares occupied by friendly pieces. Castling is not generated.
+// and dropping squares occupied by friendly pieces. Castling is added when the
+// king is on its home square and the path is clear and not attacked.
 vector<Move> movegen::generateKingMoves(const Board &board, Color side) {
-  // side must be Color::White or Color::Black.
-  assert(side == Color::White || side == Color::Black);
+  Board::validColorIndex(side);
   vector<Move> moves;
 
   // The king's square. A normal position has one king, so this loop usually
@@ -158,6 +154,36 @@ vector<Move> movegen::generateKingMoves(const Board &board, Color side) {
     for (int to : attackSquares) {
       moves.push_back(Move{from, to});
     }
+    const bool white = side == Color::White;
+    const int home = (white ? RANK_1 : RANK_8) * 8 + FILE_E;
+    const Color enemy = white ? Color::Black : Color::White;
+    const Piece rook = white ? Piece::WhiteRook : Piece::BlackRook;
+
+    // Ordinary king moves are already in the list.
+    if (from != home || board.isSquareAttacked(home, enemy)) {
+      continue;
+    }
+
+    // Kingside: rook on H, empty F and G, king crosses F and lands on G.
+    if (board.hasKingsideCastlingRight(side) &&
+        board.pieceAt(home + 3) == rook &&
+        board.pieceAt(home + 1) == Piece::Empty &&
+        board.pieceAt(home + 2) == Piece::Empty &&
+        !board.isSquareAttacked(home + 1, enemy) &&
+        !board.isSquareAttacked(home + 2, enemy)) {
+      moves.push_back(Move{from, home + 2});
+    }
+
+    // Queenside: rook on A, empty B, C, and D, king crosses D and lands on C.
+    if (board.hasQueensideCastlingRight(side) &&
+        board.pieceAt(home - 4) == rook &&
+        board.pieceAt(home - 3) == Piece::Empty &&
+        board.pieceAt(home - 2) == Piece::Empty &&
+        board.pieceAt(home - 1) == Piece::Empty &&
+        !board.isSquareAttacked(home - 1, enemy) &&
+        !board.isSquareAttacked(home - 2, enemy)) {
+      moves.push_back(Move{from, home - 2});
+    }
   }
 
   return moves;
@@ -165,18 +191,18 @@ vector<Move> movegen::generateKingMoves(const Board &board, Color side) {
 
 // Generates pseudo-legal pawn moves: diagonal captures onto enemy pieces, a
 // one-square push onto an empty square, and a two-square push from the starting
-// rank when both squares ahead are empty.
+// rank when both squares ahead are empty. The en passant square is an extra
+// capture, and a landing on the last rank expands into the four promotions.
 vector<Move> movegen::generatePawnMoves(const Board &board, Color side) {
-  // side must be Color::White or Color::Black.
-  assert(side == Color::White || side == Color::Black);
+  Board::validColorIndex(side);
   vector<Move> moves;
 
   // The squares holding pawns of this color, one iteration each below.
   uint64_t pawnBitboard = board.getPawnBitboard(side);
   vector<int> pawnSquares = Board::getOccupiedSquares(pawnBitboard);
 
-  // Pawns capture only onto enemy pieces, so the capture map is intersected
-  // with the enemy occupancy below.
+  // Ordinary captures land on enemy pieces. The en passant square, when set,
+  // is added to that set below.
   uint64_t enemyBitboard = side == Color::White ? board.getBlackBitboard()
                                                 : board.getWhiteBitboard();
 
@@ -188,9 +214,24 @@ vector<Move> movegen::generatePawnMoves(const Board &board, Color side) {
   // black. Adding it twice reaches the double-push square.
   const int step = side == Color::White ? 8 : -8;
 
+  // Enemy pieces are capture targets. The en passant square is an extra target
+  // when it sits on the rank this side captures onto, even though it is empty.
+  uint64_t captureTargets = enemyBitboard;
+
+  if (board.hasEnPassantSquare()) {
+    const int target = board.getEnPassantSquare();
+    // White captures onto rank 6, black onto rank 3: the rank a double push
+    // skips.
+    const int targetRank = side == Color::White ? RANK_6 : RANK_3;
+
+    if (target / 8 == targetRank) {
+      captureTargets |= uint64_t{1} << target;
+    }
+  }
+
   for (int from : pawnSquares) {
-    // Diagonal captures: pawn attack squares that actually hold an enemy piece.
-    uint64_t attacks = Board::pawnAttacks(from, side) & enemyBitboard;
+    // Diagonal captures onto an enemy piece, or onto the en passant square.
+    uint64_t attacks = Board::pawnAttacks(from, side) & captureTargets;
     vector<int> attackSquares = Board::getOccupiedSquares(attacks);
     for (int to : attackSquares) {
       appendPawnMove(moves, from, to, side);
@@ -220,10 +261,13 @@ vector<Move> movegen::generatePawnMoves(const Board &board, Color side) {
   return moves;
 }
 
+// Adds a pawn move. A landing on the last rank becomes queen, rook, bishop,
+// and knight promotions; any other destination is a single move.
 void movegen::appendPawnMove(vector<Move> &moves, int from, int to,
                              Color side) {
   int toRank = to / 8;
 
+  // Reaching the last rank replaces the pawn. Each choice is its own move.
   if ((toRank == RANK_8 && side == Color::White) ||
       (toRank == RANK_1 && side == Color::Black)) {
     moves.push_back(
@@ -238,10 +282,13 @@ void movegen::appendPawnMove(vector<Move> &moves, int from, int to,
         Move{from, to,
              side == Color::White ? Piece::WhiteKnight : Piece::BlackKnight});
   } else {
+    // Not a promotion, so this is one quiet move or capture.
     moves.push_back(Move{from, to});
   }
 }
 
+// Collects every pseudo-legal move for a color by concatenating the per-piece
+// generators. The result is not filtered for leaving the mover's king in check.
 vector<Move> movegen::generatePseudoLegalMoves(const Board &board, Color side) {
   vector<Move> moves;
 
@@ -252,6 +299,7 @@ vector<Move> movegen::generatePseudoLegalMoves(const Board &board, Color side) {
   vector<Move> kingMoves = generateKingMoves(board, side);
   vector<Move> pawnMoves = generatePawnMoves(board, side);
 
+  // Fixed order: knights, bishops, rooks, queens, king, then pawns.
   moves.insert(moves.end(), knightMoves.begin(), knightMoves.end());
   moves.insert(moves.end(), bishopMoves.begin(), bishopMoves.end());
   moves.insert(moves.end(), rookMoves.begin(), rookMoves.end());
@@ -262,6 +310,8 @@ vector<Move> movegen::generatePseudoLegalMoves(const Board &board, Color side) {
   return moves;
 }
 
+// Keeps the pseudo-legal moves that do not leave the mover's king in check.
+// Each candidate is played on a copy of the board.
 vector<Move> movegen::generateLegalMoves(const Board &board, Color side) {
   vector<Move> pseudoLegalMoves = generatePseudoLegalMoves(board, side);
   vector<Move> legalMoves;
@@ -269,10 +319,23 @@ vector<Move> movegen::generateLegalMoves(const Board &board, Color side) {
   for (const Move &move : pseudoLegalMoves) {
     Board tempBoard = board;
     tempBoard.makeMove(move);
+    // A move that leaves this side's king attacked is illegal.
     if (!tempBoard.inCheck(side)) {
       legalMoves.push_back(move);
     }
   }
 
   return legalMoves;
+}
+
+// Plays the requested move when it is one of the legal moves for side.
+// Otherwise the board is left unchanged.
+bool movegen::tryMakeLegalMove(Board &board, Color side, const Move &requested) {
+  const auto legalMoves = generateLegalMoves(board, side);
+  // Equality includes the promotion piece, so a wrong promotion is rejected.
+  if (std::find(legalMoves.begin(), legalMoves.end(), requested) == legalMoves.end())
+    return false;
+
+  board.makeMove(requested);
+  return true;
 }

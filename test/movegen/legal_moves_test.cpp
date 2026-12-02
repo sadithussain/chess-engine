@@ -164,7 +164,32 @@ void testCheckmateAndStalemate() {
 
 } // namespace
 
+static void testCheckedMove() {
+  Board board = Board::startingPosition();
+  const Move e4{index(Square::E2), index(Square::E4)};
+  CHECK(movegen::tryMakeLegalMove(board, White, e4), "accept opening double push");
+  const auto before = snapshot(board);
+  CHECK(!movegen::tryMakeLegalMove(board, Black, {-1, 64}), "reject invalid squares");
+  CHECK(!movegen::tryMakeLegalMove(board, Black, {index(Square::G1), index(Square::F3)}),
+        "reject opponent's move");
+  compareSnapshots("rejected input", before, snapshot(board));
+  CHECK(board.getEnPassantSquare() == index(Square::E3), "rejection preserves target");
+
+  Board pinned = makeBoard({{WK, Square::E1}, {WN, Square::E2},
+                            {BR, Square::E8}, {BK, Square::A8}});
+  CHECK(!movegen::tryMakeLegalMove(pinned, White, {index(Square::E2), index(Square::F4)}),
+        "reject a move exposing the king");
+
+  Board promotion = makeBoard({{WK, Square::A1}, {WP, Square::E7}, {BK, Square::H8}});
+  const Move advance{index(Square::E7), index(Square::E8)};
+  CHECK(!movegen::tryMakeLegalMove(promotion, White, advance), "require promotion choice");
+  CHECK(movegen::tryMakeLegalMove(promotion, White, {advance.from, advance.to, WN}),
+        "accept underpromotion");
+  CHECK(promotion.pieceAt(advance.to) == WN, "apply chosen promotion");
+}
+
 int main() {
+  testCheckedMove();
   testStartingPosition();
   testPinnedKnight();
   testCheckBlock();

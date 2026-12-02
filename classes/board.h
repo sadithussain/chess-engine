@@ -3,9 +3,11 @@
 
 #include "../enums/color.h"
 #include "../enums/piece.h"
+#include "../structs/castlingRights.h"
 #include "../structs/move.h"
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 // Rank and file numbers, 0-based. Rank 1 is row 0 and file a is column 0, so
@@ -52,10 +54,12 @@ public:
    *  - square i + 48 is a black pawn (rank 7, a7-h7)
    *  - square i + 56 is black's back rank (rank 8, a8-h8)
    *
-   * Both back ranks, from file a to file h, are rook, knight, bishop, queen,
-   * king, bishop, knight, rook. The remaining squares are empty.
-   *
-   * @return A new Board with all 32 pieces on their starting squares.
+ * Both back ranks, from file a to file h, are rook, knight, bishop, queen,
+ * king, bishop, knight, rook. The remaining squares are empty. Both sides
+ * start with kingside and queenside castling rights, and no en passant
+ * square is set.
+ *
+ * @return A new Board with all 32 pieces on their starting squares.
    */
   static Board startingPosition();
 
@@ -424,7 +428,136 @@ public:
    */
   static bool validSquareIndex(int square);
 
+  /**
+   * Applies a move that has already been accepted as legal.
+   *
+   * The piece on move.from is lifted, then any capture is removed. An en
+   * passant capture is a diagonal pawn step onto the en passant square; the
+   * captured pawn sits one rank behind that empty square. A king move clears
+   * both castling rights, and a two-square step from the king's home square
+   * also slides the rook (kingside: h-file rook to the f-file, queenside:
+   * a-file rook to the d-file). A rook that leaves its corner, or is captured
+   * there, loses that wing. If move.promotion is not Piece::Empty, that piece
+   * is placed instead of the mover. A two-square pawn push sets the skipped
+   * square as the en passant target; every other move clears it.
+   *
+   * This does not check that the move is legal. Use movegen::tryMakeLegalMove
+   * for player input.
+   *
+   * @param move The move to apply. from and to are square indices. promotion
+   *             is Piece::Empty unless the move promotes a pawn.
+   */
   void makeMove(const Move &move);
+
+  /**
+   * Returns whether an en passant target square is currently set.
+   *
+   * The target is the square a pawn skipped on its previous double push, and
+   * it stays set only for the one reply that follows.
+   *
+   * @return true if a target square is set.
+   */
+  bool hasEnPassantSquare() const;
+
+  /**
+   * Returns the en passant target square.
+   *
+   * Precondition: hasEnPassantSquare() is true.
+   *
+   * @return Index of the en passant target square, in the range 0-63.
+   */
+  int getEnPassantSquare() const;
+
+  /**
+   * Records an en passant target square.
+   *
+   * Precondition (checked with assert in debug builds): square is in the range
+   * 0-63 inclusive.
+   *
+   * @param square Index of the skipped square, in the range 0-63 inclusive.
+   */
+  void setEnPassantSquare(int square);
+
+  /**
+   * Clears the en passant target square.
+   *
+   * After this, hasEnPassantSquare() is false.
+   */
+  void clearEnPassantSquare();
+
+  /**
+   * Returns whether a side may still castle kingside.
+   *
+   * A true result is the stored right only. The path still has to be clear
+   * and safe before a castle can be played.
+   *
+   * Precondition (checked with assert in debug builds): side is Color::White
+   * or Color::Black.
+   *
+   * @param side Color whose kingside right to read. Must be Color::White or
+   *             Color::Black.
+   * @return true if that side still has the kingside castling right.
+   */
+  bool hasKingsideCastlingRight(Color side) const;
+
+  /**
+   * Returns whether a side may still castle queenside.
+   *
+   * A true result is the stored right only. The path still has to be clear
+   * and safe before a castle can be played.
+   *
+   * Precondition (checked with assert in debug builds): side is Color::White
+   * or Color::Black.
+   *
+   * @param side Color whose queenside right to read. Must be Color::White or
+   *             Color::Black.
+   * @return true if that side still has the queenside castling right.
+   */
+  bool hasQueensideCastlingRight(Color side) const;
+
+  /**
+   * Removes a side's kingside castling right.
+   *
+   * Precondition (checked with assert in debug builds): side is Color::White
+   * or Color::Black.
+   *
+   * @param side Color whose kingside right to clear. Must be Color::White or
+   *             Color::Black.
+   */
+  void clearKingsideCastlingRight(Color side);
+
+  /**
+   * Removes a side's queenside castling right.
+   *
+   * Precondition (checked with assert in debug builds): side is Color::White
+   * or Color::Black.
+   *
+   * @param side Color whose queenside right to clear. Must be Color::White or
+   *             Color::Black.
+   */
+  void clearQueensideCastlingRight(Color side);
+
+  /**
+   * Checks that a color is Color::White or Color::Black.
+   *
+   * This is the check the other color routines assert on. In debug builds an
+   * invalid color fails the assert. In release builds the check does nothing.
+   *
+   * @param side Color to test.
+   */
+  static void validColorIndex(Color side);
+
+  /**
+   * Drops a castling right when a rook leaves or is captured on its corner.
+   *
+   * Only a white or black rook on its back-rank a-file or h-file has an
+   * effect: the a-file clears queenside and the h-file clears kingside. Any
+   * other piece or square leaves the rights unchanged.
+   *
+   * @param piece  The piece that moved from square, or was captured there.
+   * @param square Index of that square, in the range 0-63 inclusive.
+   */
+  void clearCastlingRightForRook(Piece piece, int square);
 
 private:
   // The piece on each square, indexed 0-63. Every square starts as
@@ -439,6 +572,14 @@ private:
   // One bitboard per color. Bit i of colors[c] is set if square i holds a piece
   // of color c. Indexed by colorIndex(): 0 = white, 1 = black.
   std::array<uint64_t, 2> colors{};
+
+  // One set of castling rights per color. Indexed by colorIndex():
+  // 0 = white, 1 = black.
+  std::array<CastlingRights, 2> castlingRights{};
+
+  // The square a pawn skipped on a double push, while the opponent can still
+  // capture en passant. Empty after any other move.
+  std::optional<int> enPassantSquare;
 
   /**
    * Removes whatever piece is on a square and updates the bitboards to match.

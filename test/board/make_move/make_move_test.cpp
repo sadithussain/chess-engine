@@ -156,6 +156,48 @@ void testWhiteCapturePromotion() {
         "makeMove D: black occupancy should be empty");
 }
 
+void testEnPassant() {
+  Board board = makeBoard({{WP, Square::E5}, {BP, Square::D7}});
+  board.makeMove(makeMove(Square::D7, Square::D5));
+  CHECK(board.getEnPassantSquare() == index(Square::D6), "black double push target");
+  board.makeMove(makeMove(Square::E5, Square::D6));
+  compareSnapshots("white en passant", expectedSnapshot({{WP, Square::D6}}), snapshot(board));
+  CHECK(!board.hasEnPassantSquare(), "capture expires target");
+
+  board = makeBoard({{BP, Square::E4}, {WP, Square::D2}});
+  board.makeMove(makeMove(Square::D2, Square::D4));
+  CHECK(board.getEnPassantSquare() == index(Square::D3), "white double push target");
+  Board declined = board;
+  declined.makeMove(makeMove(Square::E4, Square::E3));
+  CHECK(!declined.hasEnPassantSquare(), "declining expires target");
+  board.makeMove(makeMove(Square::E4, Square::D3));
+  compareSnapshots("black en passant", expectedSnapshot({{BP, Square::D3}}), snapshot(board));
+}
+
+void testCastling() {
+  Board board = Board::startingPosition();
+  for (Color side : {White, Black}) {
+    CHECK(board.hasKingsideCastlingRight(side) && board.hasQueensideCastlingRight(side),
+          "starting position grants both rights");
+  }
+  board.makeMove(makeMove(Square::E2, Square::E4));
+  board.makeMove(makeMove(Square::D7, Square::D5));
+  board.makeMove(makeMove(Square::G1, Square::F3));
+  board.makeMove(makeMove(Square::B8, Square::C6));
+  board.makeMove(makeMove(Square::F1, Square::E2));
+  board.makeMove(makeMove(Square::C8, Square::F5));
+  board.makeMove(makeMove(Square::E1, Square::G1));
+  CHECK(board.pieceAt(index(Square::G1)) == WK && board.pieceAt(index(Square::F1)) == WR &&
+        board.pieceAt(index(Square::H1)) == Piece::Empty, "white kingside castle");
+  CHECK(!board.hasKingsideCastlingRight(White) && !board.hasQueensideCastlingRight(White),
+        "white king move clears both rights");
+  board.makeMove(makeMove(Square::D8, Square::D7));
+  board.makeMove(makeMove(Square::A2, Square::A3));
+  board.makeMove(makeMove(Square::E8, Square::C8));
+  CHECK(board.pieceAt(index(Square::C8)) == BK && board.pieceAt(index(Square::D8)) == BR &&
+        board.pieceAt(index(Square::A8)) == Piece::Empty, "black queenside castle");
+}
+
 } // namespace
 
 int main() {
@@ -163,6 +205,8 @@ int main() {
   testSameTypeCapture();
   testBlackQuietPromotion();
   testWhiteCapturePromotion();
+  testEnPassant();
+  testCastling();
 
   if (failures == 0) {
     std::cout << "All Board::makeMove tests passed.\n";

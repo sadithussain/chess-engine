@@ -5,6 +5,13 @@
 
 using namespace std;
 
+/**
+ * A square index, from a1 (0) through h8 (63).
+ *
+ * Indices increase left to right along a rank, then upward one rank at a time.
+ * That matches Board: square = rank * 8 + file, with a1 at the bottom left
+ * from white's perspective.
+ */
 enum class Square : uint8_t {
   A1 = 0,
   B1,
