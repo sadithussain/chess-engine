@@ -49,9 +49,15 @@ RUN_TESTS := $(TEST_BINS:%=run/%)
 
 all: $(TEST_BINS)
 
-# Run each test program. A failing test returns a non-zero exit code, which
-# stops make with an error.
-test: $(RUN_TESTS)
+# Build every test program first, then run them all. Depending on
+# $(TEST_BINS) before $(RUN_TESTS) keeps the build output separate from the
+# run output instead of alternating between them. A failing test returns a
+# non-zero exit code, which stops make with an error.
+test: $(TEST_BINS) $(RUN_TESTS)
+
+# Every run waits for every test binary, so no test starts while another is
+# still being built (matters with -j, where prerequisites run in parallel).
+$(RUN_TESTS): $(TEST_BINS)
 
 run/%: %
 	@$(call native,$<)

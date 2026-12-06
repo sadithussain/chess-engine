@@ -1,0 +1,159 @@
+// Unit tests for search::findBestMove and search::negamax.
+//
+// Positions list every piece on the board; castling is off and there is no
+// en passant target (Board defaults). Ordinary moves use Piece::Empty for
+// promotion. Material scores assume rook = 500 and queen = 900.
+//
+// Build and run all tests (from the project root, see the Makefile):
+//   mingw32-make test
+
+#include "../../namespaces/movegen.h"
+#include "../../namespaces/search.h"
+#include "../test_support.h"
+#include <optional>
+#include <string>
+
+using namespace testsupport;
+
+namespace {
+
+std::string describeMove(const Move &m) { return describe(key(m)); }
+
+std::string describeOpt(const std::optional<Move> &m) {
+  return m ? describeMove(*m) : "nullopt";
+}
+
+void checkScore(const std::string &name, int got, int want) {
+  CHECK(got == want, name + ": expected " + std::to_string(want) + ", got " +
+                         std::to_string(got));
+}
+
+void checkMove(const std::string &name, const std::optional<Move> &got,
+               Square from, Square to) {
+  const MoveKey want = key(from, to);
+  CHECK(got.has_value() && key(*got) == want,
+        name + ": expected " + describe(want) + ", got " + describeOpt(got));
+}
+
+// 1. Depth-zero perspective: material-only leaf scores flip with side.
+void testDepthZeroPerspective() {
+  const Board board =
+      makeBoard({{WK, Square::A1}, {WR, Square::B1}, {BK, Square::H8}});
+
+  checkScore("1 depth 0 white", search::negamax(board, White, 0, 0), 500);
+  checkScore("1 depth 0 black", search::negamax(board, Black, 0, 0), -500);
+}
+
+// 2. Black is already checkmated; depth cutoff reports mate distance.
+void testCheckmateAtDepthCutoff() {
+  const Board board =
+      makeBoard({{WK, Square::F6}, {WQ, Square::G7}, {BK, Square::H8}});
+
+  checkScore("2 checkmate negamax", search::negamax(board, Black, 0, 3),
+             -MATE_SCORE + 3);
+
+  const auto best = search::findBestMove(board, Black, 1);
+  CHECK(!best.has_value(),
+        "2 checkmate findBestMove: expected nullopt, got " + describeOpt(best));
+}
+
+// 3. Same geometry with the queen on g6: stalemate instead of mate.
+void testStalemateAtDepthCutoff() {
+  const Board board =
+      makeBoard({{WK, Square::F6}, {WQ, Square::G6}, {BK, Square::H8}});
+
+  checkScore("3 stalemate negamax", search::negamax(board, Black, 0, 3), 0);
+
+  const auto best = search::findBestMove(board, Black, 1);
+  CHECK(!best.has_value(),
+        "3 stalemate findBestMove: expected nullopt, got " + describeOpt(best));
+}
+
+// 4. Mate in one: White finds a move that leaves Black with no legal replies.
+void testMateInOne() {
+  const Board board =
+      makeBoard({{WK, Square::F6}, {WQ, Square::G6}, {BK, Square::H8}});
+
+  const auto best = search::findBestMove(board, White, 1);
+  CHECK(best.has_value(), "4 mate in one findBestMove: expected a move, got nullopt");
+
+  if (best) {
+    Board child = board;
+    child.makeMove(*best);
+    const auto replies = movegen::generateLegalMoves(child, Black);
+    CHECK(child.inCheck(Black),
+          "4 mate in one: after " + describeMove(*best) +
+              ", Black should be in check");
+    CHECK(replies.empty(),
+          "4 mate in one: after " + describeMove(*best) +
+              ", Black should have 0 legal moves, got " +
+              std::to_string(replies.size()));
+  }
+
+  checkScore("4 mate in one negamax", search::negamax(board, White, 1, 0),
+             MATE_SCORE - 1);
+}
+
+// 5. Depth 1 takes the hanging rook and stops before the recapture.
+void testDepth1SeesRookCapture() {
+  const Board board = makeBoard({{WK, Square::A1},
+                                 {WQ, Square::D1},
+                                 {BK, Square::E8},
+                                 {BR, Square::D7}});
+
+  checkMove("5 depth 1 findBestMove", search::findBestMove(board, White, 1),
+            Square::D1, Square::D7);
+  checkScore("5 depth 1 negamax", search::negamax(board, White, 1, 0), 900);
+}
+
+// 6. Depth 2 sees ...Kxd7 and prefers any line that keeps the queen (+400).
+void testDepth2SeesRecapture() {
+  const Board board = makeBoard({{WK, Square::A1},
+                                 {WQ, Square::D1},
+                                 {BK, Square::E8},
+                                 {BR, Square::D7}});
+
+  const auto best = search::findBestMove(board, White, 2);
+  CHECK(best.has_value(), "6 depth 2 findBestMove: expected a move, got nullopt");
+  CHECK(!(best && key(*best) == key(Square::D1, Square::D7)),
+        "6 depth 2 findBestMove: expected a move other than d1->d7, got " +
+            describeOpt(best));
+  checkScore("6 depth 2 negamax", search::negamax(board, White, 2, 0), 400);
+
+  Board child = board;
+  child.makeMove(Move{index(Square::D1), index(Square::D7), Piece::Empty});
+  checkScore("6 losing branch after Qxd7+",
+             search::negamax(child, Black, 1, 1), 0);
+}
+
+// 7. Black at depth 1 takes the unprotected queen.
+void testBlackChoosesWinningCapture() {
+  const Board board = makeBoard({{BK, Square::H8},
+                                 {BR, Square::D8},
+                                 {WK, Square::A1},
+                                 {WQ, Square::D2}});
+
+  checkMove("7 black capture findBestMove",
+            search::findBestMove(board, Black, 1), Square::D8, Square::D2);
+  checkScore("7 black capture negamax", search::negamax(board, Black, 1, 0),
+             500);
+}
+
+} // namespace
+
+int main() {
+  testDepthZeroPerspective();
+  testCheckmateAtDepthCutoff();
+  testStalemateAtDepthCutoff();
+  testMateInOne();
+  testDepth1SeesRookCapture();
+  testDepth2SeesRecapture();
+  testBlackChoosesWinningCapture();
+
+  if (failures == 0) {
+    std::cout << "All search::findBestMove / search::negamax tests passed.\n";
+    return 0;
+  }
+  std::cerr << failures << " check(s) failed.\n";
+  return 1;
+}
