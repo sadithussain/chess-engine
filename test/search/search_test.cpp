@@ -1,4 +1,4 @@
-// Unit tests for search::findBestMove and search::negamax.
+// Unit tests for search::findBestMove and both negamax searches.
 //
 // Positions list every piece on the board; castling is off and there is no
 // en passant target (Board defaults). Ordinary moves use Piece::Empty for
@@ -10,6 +10,7 @@
 #include "../../namespaces/movegen.h"
 #include "../../namespaces/search.h"
 #include "../test_support.h"
+#include <limits>
 #include <optional>
 #include <string>
 
@@ -51,6 +52,9 @@ void testCheckmateAtDepthCutoff() {
 
   checkScore("2 checkmate negamax", search::negamax(board, Black, 0, 3),
              -MATE_SCORE + 3);
+  checkScore("2 checkmate alpha-beta",
+             search::negamaxAlphaBeta(board, Black, 0, 3, -MATE_SCORE, MATE_SCORE),
+             -MATE_SCORE + 3);
 
   const auto best = search::findBestMove(board, Black, 1);
   CHECK(!best.has_value(),
@@ -63,6 +67,9 @@ void testStalemateAtDepthCutoff() {
       makeBoard({{WK, Square::F6}, {WQ, Square::G6}, {BK, Square::H8}});
 
   checkScore("3 stalemate negamax", search::negamax(board, Black, 0, 3), 0);
+  checkScore("3 stalemate alpha-beta",
+             search::negamaxAlphaBeta(board, Black, 0, 3, -MATE_SCORE, MATE_SCORE),
+             0);
 
   const auto best = search::findBestMove(board, Black, 1);
   CHECK(!best.has_value(),
@@ -139,6 +146,32 @@ void testBlackChoosesWinningCapture() {
              500);
 }
 
+void testAlphaBetaWindows() {
+  const Board board = makeBoard({{WK, Square::A1},
+                                 {WQ, Square::D1},
+                                 {BK, Square::E8},
+                                 {BR, Square::D7}});
+  const int exact = search::negamax(board, White, 2, 0);
+  checkScore("alpha-beta full window",
+             search::negamaxAlphaBeta(board, White, 2, 0,
+                                      std::numeric_limits<int>::min(),
+                                      std::numeric_limits<int>::max()),
+             exact);
+  checkScore("alpha-beta exact inside the window",
+             search::negamaxAlphaBeta(board, White, 2, 0, exact - 1, exact + 1),
+             exact);
+
+  const int upper =
+      search::negamaxAlphaBeta(board, White, 2, 0, exact + 1, exact + 2);
+  CHECK(exact <= upper && upper <= exact + 1,
+        "alpha-beta fail-low score bounds the exact score from above");
+
+  const int lower =
+      search::negamaxAlphaBeta(board, White, 2, 0, exact - 2, exact - 1);
+  CHECK(exact - 1 <= lower && lower <= exact,
+        "alpha-beta fail-high score bounds the exact score from below");
+}
+
 } // namespace
 
 int main() {
@@ -149,9 +182,10 @@ int main() {
   testDepth1SeesRookCapture();
   testDepth2SeesRecapture();
   testBlackChoosesWinningCapture();
+  testAlphaBetaWindows();
 
   if (failures == 0) {
-    std::cout << "All search::findBestMove / search::negamax tests passed.\n";
+    std::cout << "All search tests passed.\n";
     return 0;
   }
   std::cerr << failures << " check(s) failed.\n";

@@ -1,5 +1,6 @@
 #include "movegen.h"
 #include <algorithm>
+#include <cassert>
 
 using namespace std;
 
@@ -330,12 +331,35 @@ vector<Move> movegen::generateLegalMoves(const Board &board, Color side) {
 
 // Plays the requested move when it is one of the legal moves for side.
 // Otherwise the board is left unchanged.
-bool movegen::tryMakeLegalMove(Board &board, Color side, const Move &requested) {
+bool movegen::tryMakeLegalMove(Board &board, Color side,
+                               const Move &requested) {
   const auto legalMoves = generateLegalMoves(board, side);
   // Equality includes the promotion piece, so a wrong promotion is rejected.
-  if (std::find(legalMoves.begin(), legalMoves.end(), requested) == legalMoves.end())
+  if (std::find(legalMoves.begin(), legalMoves.end(), requested) ==
+      legalMoves.end())
     return false;
 
   board.makeMove(requested);
   return true;
+}
+
+long long movegen::perft(const Board &board, Color side, int depth) {
+  assert(depth >= 0);
+
+  // Reaching the requested depth counts as one leaf, even in a terminal position.
+  if (depth == 0)
+    return 1;
+
+  const auto moves = generateLegalMoves(board, side);
+  const Color opponent = side == Color::White ? Color::Black : Color::White;
+
+  // With no legal moves before the cutoff, this branch contributes zero.
+  long long nodes = 0;
+  for (const Move &move : moves) {
+    Board child = board;
+    child.makeMove(move);
+    nodes += perft(child, opponent, depth - 1);
+  }
+
+  return nodes;
 }

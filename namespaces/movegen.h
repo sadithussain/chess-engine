@@ -205,6 +205,19 @@ std::vector<Move> generateLegalMoves(const Board &board, Color side);
  */
 [[nodiscard]] bool tryMakeLegalMove(Board &board, Color side,
                                     const Move &requested);
+
+/**
+ * Counts legal move sequences of exactly depth plies.
+ *
+ * Depth zero counts the current position as one leaf. A branch that reaches
+ * checkmate or stalemate before the requested depth contributes zero.
+ *
+ * @param board The starting position. Both kings must be present.
+ * @param side  Color to move first. Must be Color::White or Color::Black.
+ * @param depth Number of plies to play. Must be nonnegative.
+ * @return The number of leaves at the requested depth.
+ */
+long long perft(const Board &board, Color side, int depth);
 } // namespace movegen
 
 #endif // MOVEGEN_H

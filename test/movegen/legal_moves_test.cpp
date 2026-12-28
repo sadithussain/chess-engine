@@ -60,6 +60,15 @@ void testStartingPosition() {
   const Result r = checkFixture("A start", board, White, want, want);
   CHECK(r.pseudo.size() == 20, "A start: pseudo-legal should be 20 moves");
   CHECK(r.legal.size() == 20, "A start: legal should be 20 moves");
+
+  const long long perftCounts[] = {1, 20, 400, 8902, 197281};
+  for (int depth = 0; depth <= 4; ++depth) {
+    const long long count = movegen::perft(board, White, depth);
+    CHECK(count == perftCounts[depth],
+          "starting position perft at depth " + std::to_string(depth) +
+              ": expected " + std::to_string(perftCounts[depth]) +
+              ", got " + std::to_string(count));
+  }
 }
 
 // B. Pinned knight: every knight move uncovers the rook on the E file.
@@ -152,6 +161,10 @@ void testCheckmateAndStalemate() {
   const Result m = checkFixture("F checkmate", mate, Black, pseudo, {});
   CHECK(m.pseudo.size() == 3, "F checkmate: pseudo-legal should be 3");
   CHECK(m.legal.empty(), "F checkmate: legal should be empty");
+  CHECK(movegen::perft(mate, Black, 0) == 1,
+        "checkmate at the perft cutoff counts as one leaf");
+  CHECK(movegen::perft(mate, Black, 1) == 0,
+        "checkmate before the perft cutoff has no continuations");
 
   const Board stale = makeBoard(
       {{BK, Square::H8}, {WQ, Square::F7}, {WK, Square::G6}});
@@ -160,6 +173,8 @@ void testCheckmateAndStalemate() {
   const Result s = checkFixture("F stalemate", stale, Black, pseudo, {});
   CHECK(s.pseudo.size() == 3, "F stalemate: pseudo-legal should be 3");
   CHECK(s.legal.empty(), "F stalemate: legal should be empty");
+  CHECK(movegen::perft(stale, Black, 1) == 0,
+        "stalemate before the perft cutoff has no continuations");
 }
 
 } // namespace

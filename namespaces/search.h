@@ -11,6 +11,13 @@
 namespace search {
 std::optional<Move> findBestMove(const Board &board, Color side, int depth = 1);
 int negamax(const Board &board, Color side, int depth, int ply);
+
+// Searches from side's perspective with alpha < beta and nonnegative depth.
+// ply is the number of moves from the root and adjusts mate scores.
+// A score at or below alpha is an upper bound on the true score. A score at or
+// above beta is a lower bound. A score inside the window is exact.
+int negamaxAlphaBeta(const Board &board, Color side, int depth, int ply,
+                     int alpha, int beta);
 } // namespace search
 
 #endif // SEARCH_H
