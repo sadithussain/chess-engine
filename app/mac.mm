@@ -76,6 +76,18 @@ struct MacCanvas : ui::Canvas {
 @end
 
 @implementation ChessView
+- (BOOL)acceptsFirstResponder {
+  return YES;
+}
+
+- (void)keyDown:(NSEvent *)event {
+  NSString *keys = event.charactersIgnoringModifiers;
+  if (keys.length == 1 && state.timeKey([keys characterAtIndex:0]))
+    self.needsDisplay = YES;
+  else
+    [super keyDown:event];
+}
+
 - (BOOL)isFlipped {
   return YES;
 }
@@ -109,14 +121,18 @@ struct MacCanvas : ui::Canvas {
 }
 
 - (void)mouseDown:(NSEvent *)event {
-  if (state.reply.valid())
-    return;
+  [self.window makeFirstResponder:self];
+  bool thinking = state.reply.valid();
   NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
   state.version = int(versions.indexOfSelectedItem);
   state.click(p.x, p.y);
   versions.hidden = state.playing;
   self.needsDisplay = YES;
-  if (state.reply.valid())
+  if (thinking && !state.reply.valid())
+    [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                             selector:@selector(checkReply)
+                                               object:nil];
+  if (!thinking && state.reply.valid())
     [self checkReply];
 }
 @end
@@ -147,6 +163,7 @@ struct MacCanvas : ui::Canvas {
   self.window.releasedWhenClosed = NO;
   self.window.title = @"StockSadit";
   self.window.contentView = [[ChessView alloc] initWithFrame:frame];
+  [self.window makeFirstResponder:self.window.contentView];
   [self.window center];
   [self.window makeKeyAndOrderFront:nil];
   [NSApp activateIgnoringOtherApps:YES];

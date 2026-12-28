@@ -4,6 +4,7 @@
 #include "../classes/board.h"
 #include "../enums/color.h"
 #include "../structs/move.h"
+#include <atomic>
 #include <chrono>
 #include <optional>
 
@@ -11,9 +12,10 @@
 
 namespace search {
 std::optional<Move> findBestMove(const Board &board, Color side, int depth = 1);
-// Always finish depth 3, then deepen while the per-move budget allows.
+// An empty budget searches to maxDepth without a time limit.
 std::optional<Move> timedMove(const Board &board, Color side, int maxDepth,
-                             std::chrono::milliseconds budget);
+                              std::optional<std::chrono::milliseconds> budget,
+                              const std::atomic_bool *cancel = nullptr);
 int negamax(const Board &board, Color side, int depth, int ply);
 
 // Searches from side's perspective with alpha < beta and nonnegative depth.

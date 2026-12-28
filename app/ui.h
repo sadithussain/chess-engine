@@ -21,7 +21,12 @@ const Ink paper(246, 248, 243), mint(137, 229, 187), muted(165, 184, 183),
     night(17, 27, 33), panel(27, 41, 48), slate(44, 62, 69), black(22, 27, 34);
 const Rect action(656, 516, 268, 56);
 inline Rect difficultyTile(int i) { return {656.f + 92 * i, 274, 84, 44}; }
-inline Rect tile(int i) { return {656.f + 92 * i, 366, 84, 94}; }
+inline Rect timeTile(int seconds) {
+  if (!seconds)
+    return {836, 356, 88, 40};
+  return {656.f + 36 * (seconds - 1), 356, 32, 40};
+}
+inline Rect tile(int i) { return {656.f + 92 * i, 435, 84, 62}; }
 inline Rect promotion(int i) { return {176.f + 72 * i, 284, 72, 72}; }
 
 struct Window {
@@ -30,8 +35,32 @@ struct Window {
   Color player = Color::White;
   bool playing = false;
   int selected = -1, version = 0, difficulty = 0;
+  std::optional<std::chrono::seconds> budget = std::chrono::seconds(3);
   std::vector<Move> promotions;
+  std::atomic_bool cancel{false};
   std::future<std::optional<Move>> reply;
+
+  ~Window() { stopSearch(); }
+
+  void stopSearch() {
+    if (reply.valid()) {
+      cancel = true;
+      reply.wait();
+      reply = {};
+    }
+  }
+
+  bool timeKey(int key) {
+    if (playing)
+      return false;
+    if (key >= '1' && key <= '5')
+      budget = std::chrono::seconds(key - '0');
+    else if (key == 'u' || key == 'U')
+      budget.reset();
+    else
+      return false;
+    return true;
+  }
 
   bool poll() {
     if (!reply.valid() || reply.wait_for(std::chrono::milliseconds(0)) !=
@@ -47,15 +76,15 @@ struct Window {
     selected = -1;
     promotions.clear();
     if (game.result.empty() && game.turn != player) {
+      cancel = false;
       reply = std::async(std::launch::async, engines[version].play, game.board,
-                         game.turn, levels[difficulty]);
+                         game.turn, levels[difficulty], budget, &cancel);
     }
   }
 
   void click(float x, float y) {
-    if (reply.valid())
-      return;
     if (action.Contains(x, y)) {
+      stopSearch();
       playing = !playing;
       game = Game{};
       selected = -1;
@@ -67,6 +96,9 @@ struct Window {
       return;
     }
     if (!playing) {
+      for (int seconds = 0; seconds <= 5; ++seconds)
+        if (timeTile(seconds).Contains(x, y))
+          timeKey(seconds ? '0' + seconds : 'u');
       for (int i = 0; i < 3; i++) {
         if (difficultyTile(i).Contains(x, y))
           difficulty = i;
@@ -75,7 +107,7 @@ struct Window {
       }
       return;
     }
-    if (!game.result.empty())
+    if (reply.valid() || !game.result.empty())
       return;
     if (!promotions.empty()) {
       for (int i = 0; i < int(promotions.size()); i++) {
@@ -188,7 +220,15 @@ inline void sidebar(Canvas &g, const Window &ui) {
       g.label(levels[i].name, difficultyTile(i), 16, active ? night : paper,
               true, true);
     }
-    g.label(L"PLAY AS", {654, 330, 268, 32}, 15, mint, true);
+    g.label(L"MAX SECONDS PER MOVE", {654, 322, 268, 32}, 15, mint, true);
+    for (int seconds = 0; seconds <= 5; ++seconds) {
+      bool active = ui.budget ? ui.budget->count() == seconds : !seconds;
+      auto r = timeTile(seconds);
+      g.fill(r, active ? mint : slate);
+      g.label(seconds ? std::to_wstring(seconds) : L"Unlimited", r, 15,
+              active ? night : paper, true, true);
+    }
+    g.label(L"PLAY AS", {654, 400, 268, 32}, 15, mint, true);
     const wchar_t *names[] = {L"White", L"Black", L"Random"};
     for (int i = 0; i < 3; i++) {
       auto r = tile(i);
@@ -196,21 +236,23 @@ inline void sidebar(Canvas &g, const Window &ui) {
       g.fill(r, active ? mint : slate);
       if (i < 2)
         g.piece(i ? Piece::BlackKing : Piece::WhiteKing,
-                {r.X, r.Y + 6, 84, 50});
+                {r.X, r.Y + 2, 84, 34});
       else
-        g.label(L"?", {r.X, r.Y + 6, 84, 50}, 32, active ? night : paper, true,
+        g.label(L"?", {r.X, r.Y + 2, 84, 34}, 25, active ? night : paper, true,
                 true);
-      g.label(names[i], {r.X, r.Y + 53, 84, 32}, 16, active ? night : paper,
+      g.label(names[i], {r.X, r.Y + 34, 84, 26}, 16, active ? night : paper,
               true, true);
     }
-    g.label(L"Click a piece, then its destination.", {653, 462, 280, 48}, 16,
-            muted);
   } else {
     auto &game = ui.game;
     std::wstring side = ui.player == Color::White ? L"White" : L"Black";
     g.label(std::wstring(engines[ui.version].name) + L"  /  " +
-                levels[ui.difficulty].name + L"  /  You: " + side,
-            {654, 138, 292, 38}, 15, muted);
+                levels[ui.difficulty].name,
+            {654, 130, 292, 26}, 15, muted);
+    auto time = ui.budget ? std::to_wstring(ui.budget->count()) + L" s per move"
+                          : L"Unlimited";
+    g.label(L"You: " + side + L"  /  Engine: " + time, {654, 155, 292, 26}, 15,
+            muted);
     std::wstring status = game.result;
     if (status.empty()) {
       status = ui.reply.valid() ? L"Thinking..." : L"Your move";
@@ -245,9 +287,9 @@ inline void sidebar(Canvas &g, const Window &ui) {
               17, i == count - 1 ? mint : paper);
     }
   }
-  g.fill(action, ui.reply.valid() ? slate : mint);
-  g.label(ui.playing ? L"New game" : L"Start game", action, 20,
-          ui.reply.valid() ? muted : night, true, true);
+  g.fill(action, mint);
+  g.label(ui.playing ? L"New game" : L"Start game", action, 20, night, true,
+          true);
 }
 
 } // namespace desktop

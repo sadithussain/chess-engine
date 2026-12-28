@@ -1,4 +1,4 @@
-#include "../../app/game.h"
+#include "../../app/ui.h"
 #include "../test_support.h"
 
 int main() {
@@ -9,19 +9,42 @@ int main() {
   CHECK(squareAt(0, 7, Color::White) == 0, "White sees a1 at bottom left");
   CHECK(squareAt(0, 7, Color::Black) == 63, "Black sees h8 at bottom left");
 
+  desktop::Window ui;
+  for (int i = 1; i <= 5; ++i) {
+    auto r = desktop::timeTile(i);
+    ui.click(r.X + 1, r.Y + 1);
+    CHECK(ui.budget == std::chrono::seconds(i), "Select move time");
+  }
+  CHECK(!ui.timeKey('0') && !ui.timeKey('6') &&
+            ui.budget == std::chrono::seconds(5),
+        "Reject out-of-range times");
+  CHECK(ui.timeKey('u') && !ui.budget, "Unlimited time");
+  ui.click(850, 280);
+  CHECK(ui.difficulty == 2 && !ui.budget, "Difficulty preserves unlimited");
+  CHECK(ui.timeKey('1') && ui.difficulty == 2, "Timing preserves difficulty");
+  ui.click(850, 375);
+  CHECK(!ui.budget, "Click unlimited");
+  ui.click(760, 445);
+  ui.click(700, 530);
+  CHECK(ui.reply.valid() && !ui.timeKey('5'), "Time locked during play");
+  ui.click(700, 530);
+  CHECK(!ui.reply.valid() && !ui.playing,
+        "New game interrupts unlimited search");
+
   for (auto player : {Color::White, Color::Black}) {
     Game game;
     if (player == Color::White)
       CHECK(game.play({12, 28}), "e2-e4");
-    auto move = engines[0].play(game.board, game.turn, levels[0]);
+    auto move = engines[0].play(game.board, game.turn, levels[0], std::nullopt,
+                                nullptr);
     CHECK(move == search::findBestMove(game.board, game.turn, 3),
           "Easy preserves the original move");
-    for (int i : {1, 2}) {
-      auto level = levels[i];
-      level.budget = std::chrono::milliseconds(0);
-      CHECK(engines[0].play(game.board, game.turn, level) == move,
-            "Expired search keeps the last completed move");
-    }
+    CHECK(engines[0].play(game.board, game.turn, levels[0],
+                          std::chrono::seconds(5), nullptr) == move,
+          "Timed search stops at the selected depth");
+    CHECK(search::timedMove(game.board, game.turn, 10,
+                            std::chrono::milliseconds(0)) == game.legal.front(),
+          "An immediate timeout still returns a legal move");
     CHECK(move && game.play(*move), "Engine plays a legal move");
     CHECK(game.turn == player, "Player moves next");
   }

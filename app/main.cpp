@@ -154,6 +154,8 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     ShowWindow(ui.combo, ui.playing ? SW_HIDE : SW_SHOW);
     if (ui.reply.valid())
       SetTimer(hwnd, 1, 50, nullptr);
+    else
+      KillTimer(hwnd, 1);
     InvalidateRect(hwnd, nullptr, FALSE);
     return 0;
   case WM_TIMER:
@@ -163,6 +165,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     }
     return 0;
   case WM_DESTROY:
+    ui.stopSearch();
     if (ui.font)
       DeleteObject(ui.font);
     PostQuitMessage(0);
@@ -197,6 +200,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
     ShowWindow(hwnd, show);
     MSG msg;
     while (GetMessage(&msg, nullptr, 0, 0) > 0) {
+      if (msg.message == WM_CHAR && ui.timeKey(int(msg.wParam))) {
+        InvalidateRect(hwnd, nullptr, FALSE);
+        continue;
+      }
       TranslateMessage(&msg);
       DispatchMessage(&msg);
     }

@@ -58,7 +58,7 @@ You can also double-click **StockSadit.exe** in the **build** folder. Close the 
 ## How to play
 
 1. Select **StockSadit v1** in the engine dropdown. This is the first and only version available.
-2. Pick **Easy**, **Medium** or **Hard**, then choose **White**, **Black** or **Random** and click **Start game**. Random picks White on even Unix seconds and Black on odd seconds.
+2. Pick a difficulty and a time limit per engine move. Choose **White**, **Black** or **Random** and click **Start game**. Random picks White on even Unix seconds and Black on odd seconds.
 3. Your pieces appear at the bottom. White moves first, so the engine opens when you play Black.
 4. Click a piece to see its legal destinations, then click a destination. To castle, move the king two squares. For promotion, click the piece you want.
 5. Click **New game** to return to setup and discard the current game.
@@ -67,15 +67,13 @@ The sidebar shows recent moves and both capture totals. **White took** shows the
 
 Games end on checkmate, stalemate or insufficient material. The app also declares a draw automatically on threefold repetition or after 50 moves by each side without a pawn move or capture.
 
-## Difficulty
+## Difficulty and engine time
 
-| Level | Maximum depth | Thinking time per move |
-| --- | ---: | --- |
-| Easy (default) | 3 | Stops after depth 3 |
-| Medium | 5 | About 1 second or less |
-| Hard | 10 | About 5 seconds or less |
+Click or type **1–5** to set the maximum number of seconds StockSadit can spend on each move. The default is **3 seconds**. Click **Unlimited** or press **U** to remove the timer. Your own moves are untimed.
 
-One depth level represents one move by one side. All levels finish depth 3 even if that takes longer than the budget. Medium and Hard then search one level deeper at a time. When time runs out, the engine plays the best move from the last completed depth. The actual depth depends on the position and your computer. Different levels can choose the same move.
+Difficulty sets the maximum number of half-moves the engine looks ahead. Easy searches up to 3, Medium up to 5 and Hard up to 10. The engine can finish early. If time runs out, it uses the best move from the last completed depth.
+
+Unlimited keeps the depth limit. Hard with Unlimited can take a long time. Click **New game** to interrupt the search and return to setup.
 
 ## Optional Make targets
 

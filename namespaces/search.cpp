@@ -10,7 +10,10 @@ using namespace std;
 
 namespace {
 using Clock = chrono::steady_clock;
-struct DeadlineReached {};
+struct Limits {
+  Clock::time_point deadline = Clock::time_point::max();
+  const atomic_bool *cancel = nullptr;
+};
 
 // Use a symmetric range wider than any evaluation or mate score.
 constexpr int infinity = numeric_limits<int>::max();
@@ -21,15 +24,19 @@ constexpr int infinity = numeric_limits<int>::max();
 //
 // Use wider bounds so a caller can pass INT_MIN without overflow when the
 // window is negated for the opponent.
-int searchAlphaBeta(const Board &board, Color side, int depth, int ply,
-                    int64_t alpha, int64_t beta,
-                    Clock::time_point deadline = Clock::time_point::max()) {
-  if (deadline != Clock::time_point::max() && Clock::now() >= deadline)
-    throw DeadlineReached{};
+// An interrupted subtree has no score. Discard the incomplete iteration.
+optional<int> searchAlphaBeta(const Board &board, Color side, int depth,
+                              int ply, int64_t alpha, int64_t beta,
+                              const Limits &limits = {}) {
+  if ((limits.cancel && limits.cancel->load(memory_order_relaxed)) ||
+      (limits.deadline != Clock::time_point::max() &&
+       Clock::now() >= limits.deadline))
+    return nullopt;
   const auto moves = movegen::generateLegalMoves(board, side);
 
   // Check for mate or stalemate even at the depth limit. Adding ply to a
-  // losing mate score favors delaying a loss and, after negation, winning sooner.
+  // losing mate score favors delaying a loss and, after negation, winning
+  // sooner.
   if (moves.empty()) {
     return board.inCheck(side) ? -MATE_SCORE + ply : 0;
   }
@@ -46,10 +53,13 @@ int searchAlphaBeta(const Board &board, Color side, int depth, int ply,
     child.makeMove(move);
 
     // The recursive score favors the opponent, so negate it. Negating the
-    // window reverses the endpoints, turning [alpha, beta] into [-beta, -alpha].
-    const int score =
-        -searchAlphaBeta(child, opponent, depth - 1, ply + 1, -beta, -alpha,
-                         deadline);
+    // window reverses the endpoints, turning [alpha, beta] into [-beta,
+    // -alpha].
+    auto reply = searchAlphaBeta(child, opponent, depth - 1, ply + 1, -beta,
+                                 -alpha, limits);
+    if (!reply)
+      return nullopt;
+    const int score = -*reply;
 
     // Track the best result found here separately from the inherited alpha.
     // A better result raises the lower bound for the remaining moves.
@@ -69,12 +79,10 @@ int searchAlphaBeta(const Board &board, Color side, int depth, int ply,
 }
 
 optional<Move> searchRoot(const Board &board, Color side, int depth,
-                          Clock::time_point deadline) {
+                          const Limits &limits, const vector<Move> &moves) {
   assert(depth >= 1);
 
   const Color opponent = side == Color::White ? Color::Black : Color::White;
-
-  const auto moves = movegen::generateLegalMoves(board, side);
 
   if (moves.empty()) {
     return nullopt;
@@ -89,9 +97,11 @@ optional<Move> searchRoot(const Board &board, Color side, int depth,
     // At the root, bestScore is alpha and the upper bound is open. In the
     // opponent's window, -bestScore becomes beta. If our best is +50 and a
     // reply leaves us with +30, the opponent scores -30 and reaches beta (-50).
-    const int score =
-        -searchAlphaBeta(child, opponent, depth - 1, 1, -infinity, -bestScore,
-                         deadline);
+    auto reply = searchAlphaBeta(child, opponent, depth - 1, 1, -infinity,
+                                 -bestScore, limits);
+    if (!reply)
+      return nullopt;
+    const int score = -*reply;
 
     // Only a strict improvement replaces the best move, preserving the first
     // move among ties.
@@ -106,21 +116,27 @@ optional<Move> searchRoot(const Board &board, Color side, int depth,
 } // namespace
 
 optional<Move> search::findBestMove(const Board &board, Color side, int depth) {
-  return searchRoot(board, side, depth, Clock::time_point::max());
+  return searchRoot(board, side, depth, {},
+                    movegen::generateLegalMoves(board, side));
 }
 
 optional<Move> search::timedMove(const Board &board, Color side, int maxDepth,
-                                 chrono::milliseconds budget) {
-  assert(maxDepth >= 3);
-  const auto deadline = Clock::now() + budget;
-  auto best = findBestMove(board, side, 3);
-  for (int depth = 4; best && depth <= maxDepth; ++depth) {
-    try {
-      best = searchRoot(board, side, depth, deadline);
-    } catch (const DeadlineReached &) {
-      // Discard partial scores so all candidates were compared at equal depth.
+                                 optional<chrono::milliseconds> budget,
+                                 const atomic_bool *cancel) {
+  assert(maxDepth >= 1);
+  const Limits limits{
+      budget ? Clock::now() + *budget : Clock::time_point::max(), cancel};
+  const auto moves = movegen::generateLegalMoves(board, side);
+  if (moves.empty())
+    return nullopt;
+  Move best = moves.front();
+  for (int depth = budget ? 1 : maxDepth; depth <= maxDepth; ++depth) {
+    auto completed = searchRoot(board, side, depth, limits, moves);
+    if (cancel && cancel->load())
+      return nullopt;
+    if (!completed)
       break;
-    }
+    best = *completed;
   }
   return best;
 }
@@ -129,7 +145,7 @@ int search::negamaxAlphaBeta(const Board &board, Color side, int depth, int ply,
                              int alpha, int beta) {
   assert(depth >= 0);
   assert(alpha < beta);
-  return searchAlphaBeta(board, side, depth, ply, alpha, beta);
+  return searchAlphaBeta(board, side, depth, ply, alpha, beta).value();
 }
 
 // Plain negamax uses the same scoring rules and searches every legal reply

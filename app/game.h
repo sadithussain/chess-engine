@@ -23,22 +23,23 @@ inline int squareAt(int column, int row, Color bottom) {
 struct Difficulty {
   const wchar_t *name;
   int maxDepth;
-  std::chrono::milliseconds budget;
 };
 
 inline constexpr Difficulty levels[] = {
-    {L"Easy", 3, std::chrono::seconds(0)},
-    {L"Medium", 5, std::chrono::seconds(1)},
-    {L"Hard", 10, std::chrono::seconds(5)}};
+    {L"Easy", 3}, {L"Medium", 5}, {L"Hard", 10}};
 
 struct Engine {
   const wchar_t *name;
-  std::optional<Move> (*play)(const Board &, Color, Difficulty);
+  std::optional<Move> (*play)(const Board &, Color, Difficulty,
+                              std::optional<std::chrono::seconds>,
+                              const std::atomic_bool *);
 };
 
 inline constexpr Engine engines[] = {
-    {L"StockSadit v1", [](const Board &board, Color side, Difficulty level) {
-       return search::timedMove(board, side, level.maxDepth, level.budget);
+    {L"StockSadit v1", [](const Board &board, Color side, Difficulty level,
+                          std::optional<std::chrono::seconds> budget,
+                          const std::atomic_bool *cancel) {
+       return search::timedMove(board, side, level.maxDepth, budget, cancel);
      }}};
 
 class Game {
