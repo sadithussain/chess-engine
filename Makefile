@@ -2,6 +2,7 @@
 #
 # Usage (use mingw32-make on Windows, make elsewhere):
 #   mingw32-make          Build every test program into build/
+#   mingw32-make game     Build the Windows desktop app
 #   mingw32-make test     Build and run every test program
 #   mingw32-make clean    Delete the build/ folder
 #
@@ -48,6 +49,15 @@ RUN_TESTS := $(TEST_BINS:%=run/%)
 .SECONDARY:
 
 all: $(TEST_BINS)
+
+ifeq ($(OS),Windows_NT)
+.PHONY: game
+game: $(BUILD)/StockSadit.exe
+
+$(BUILD)/StockSadit.exe: app/main.cpp app/game.h $(LIB_SRCS) $(wildcard classes/*.h enums/*.h namespaces/*.h structs/*.h) Makefile
+	@$(call mkdir,$(@D))
+	$(CXX) $(CXXFLAGS) -O2 -static -mwindows app/main.cpp $(LIB_SRCS) -o $@ -lgdiplus -lgdi32 -luser32
+endif
 
 # Build every test program first, then run them all. Depending on
 # $(TEST_BINS) before $(RUN_TESTS) keeps the build output separate from the

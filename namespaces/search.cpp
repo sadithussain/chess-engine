@@ -9,6 +9,8 @@
 using namespace std;
 
 namespace {
+using Clock = chrono::steady_clock;
+struct DeadlineReached {};
 
 // Use a symmetric range wider than any evaluation or mate score.
 constexpr int infinity = numeric_limits<int>::max();
@@ -20,7 +22,10 @@ constexpr int infinity = numeric_limits<int>::max();
 // Use wider bounds so a caller can pass INT_MIN without overflow when the
 // window is negated for the opponent.
 int searchAlphaBeta(const Board &board, Color side, int depth, int ply,
-                    int64_t alpha, int64_t beta) {
+                    int64_t alpha, int64_t beta,
+                    Clock::time_point deadline = Clock::time_point::max()) {
+  if (deadline != Clock::time_point::max() && Clock::now() >= deadline)
+    throw DeadlineReached{};
   const auto moves = movegen::generateLegalMoves(board, side);
 
   // Check for mate or stalemate even at the depth limit. Adding ply to a
@@ -43,7 +48,8 @@ int searchAlphaBeta(const Board &board, Color side, int depth, int ply,
     // The recursive score favors the opponent, so negate it. Negating the
     // window reverses the endpoints, turning [alpha, beta] into [-beta, -alpha].
     const int score =
-        -searchAlphaBeta(child, opponent, depth - 1, ply + 1, -beta, -alpha);
+        -searchAlphaBeta(child, opponent, depth - 1, ply + 1, -beta, -alpha,
+                         deadline);
 
     // Track the best result found here separately from the inherited alpha.
     // A better result raises the lower bound for the remaining moves.
@@ -62,9 +68,8 @@ int searchAlphaBeta(const Board &board, Color side, int depth, int ply,
   return bestScore;
 }
 
-} // namespace
-
-optional<Move> search::findBestMove(const Board &board, Color side, int depth) {
+optional<Move> searchRoot(const Board &board, Color side, int depth,
+                          Clock::time_point deadline) {
   assert(depth >= 1);
 
   const Color opponent = side == Color::White ? Color::Black : Color::White;
@@ -85,7 +90,8 @@ optional<Move> search::findBestMove(const Board &board, Color side, int depth) {
     // opponent's window, -bestScore becomes beta. If our best is +50 and a
     // reply leaves us with +30, the opponent scores -30 and reaches beta (-50).
     const int score =
-        -negamaxAlphaBeta(child, opponent, depth - 1, 1, -infinity, -bestScore);
+        -searchAlphaBeta(child, opponent, depth - 1, 1, -infinity, -bestScore,
+                         deadline);
 
     // Only a strict improvement replaces the best move, preserving the first
     // move among ties.
@@ -96,6 +102,27 @@ optional<Move> search::findBestMove(const Board &board, Color side, int depth) {
   }
 
   return bestMove;
+}
+} // namespace
+
+optional<Move> search::findBestMove(const Board &board, Color side, int depth) {
+  return searchRoot(board, side, depth, Clock::time_point::max());
+}
+
+optional<Move> search::timedMove(const Board &board, Color side, int maxDepth,
+                                 chrono::milliseconds budget) {
+  assert(maxDepth >= 3);
+  const auto deadline = Clock::now() + budget;
+  auto best = findBestMove(board, side, 3);
+  for (int depth = 4; best && depth <= maxDepth; ++depth) {
+    try {
+      best = searchRoot(board, side, depth, deadline);
+    } catch (const DeadlineReached &) {
+      // Discard partial scores so all candidates were compared at equal depth.
+      break;
+    }
+  }
+  return best;
 }
 
 int search::negamaxAlphaBeta(const Board &board, Color side, int depth, int ply,

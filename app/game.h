@@ -1,0 +1,118 @@
+#pragma once
+#include "../namespaces/movegen.h"
+#include "../namespaces/search.h"
+#include <algorithm>
+#include <bit>
+#include <ctime>
+#include <map>
+#include <string>
+
+enum class SideChoice { White, Black, Random };
+
+inline Color chooseColor(SideChoice choice, std::time_t seconds) {
+  if (choice == SideChoice::Random)
+    return seconds % 2 == 0 ? Color::White : Color::Black;
+  return choice == SideChoice::White ? Color::White : Color::Black;
+}
+
+inline int squareAt(int column, int row, Color bottom) {
+  return bottom == Color::White ? (7 - row) * 8 + column : row * 8 + 7 - column;
+}
+
+struct Difficulty {
+  const wchar_t *name;
+  int maxDepth;
+  std::chrono::milliseconds budget;
+};
+
+inline constexpr Difficulty levels[] = {
+    {L"Easy", 3, std::chrono::seconds(0)},
+    {L"Medium", 5, std::chrono::seconds(1)},
+    {L"Hard", 10, std::chrono::seconds(5)}};
+
+struct Engine {
+  const wchar_t *name;
+  std::optional<Move> (*play)(const Board &, Color, Difficulty);
+};
+
+inline constexpr Engine engines[] = {
+    {L"StockSadit v1", [](const Board &board, Color side, Difficulty level) {
+       return search::timedMove(board, side, level.maxDepth, level.budget);
+     }}};
+
+class Game {
+  // Include an en passant target only when it changes the legal moves.
+  std::string positionKey() const {
+    std::string key;
+    for (int i = 0; i < 64; i++)
+      key += char(board.pieceAt(i));
+    key += char(turn);
+    for (auto c : {Color::White, Color::Black}) {
+      key += char(board.hasKingsideCastlingRight(c));
+      key += char(board.hasQueensideCastlingRight(c));
+    }
+    if (board.hasEnPassantSquare()) {
+      for (auto m : legal)
+        if (m.to == board.getEnPassantSquare() &&
+            typeIndex(board.pieceAt(m.from)) == 0) {
+          key += char(m.to);
+          break;
+        }
+    }
+    return key;
+  }
+
+  bool insufficientMaterial() const {
+    uint64_t bishops = 0, knights = 0;
+    for (auto c : {Color::White, Color::Black}) {
+      if (board.getPawnBitboard(c) || board.getRookBitboard(c) ||
+          board.getQueenBitboard(c))
+        return false;
+      bishops |= board.getBishopBitboard(c);
+      knights |= board.getKnightBitboard(c);
+    }
+    constexpr uint64_t dark = 0xaa55aa55aa55aa55ULL;
+    if (knights)
+      return std::popcount(knights | bishops) == 1;
+    return !(bishops & dark) || !(bishops & ~dark);
+  }
+
+  std::map<std::string, int> repetitions;
+  int quiet = 0;
+
+public:
+  Board board = Board::startingPosition();
+  Color turn = Color::White;
+  std::vector<Move> legal = movegen::generateLegalMoves(board, turn);
+  std::vector<Move> history;
+  std::wstring result;
+
+  Game() { repetitions[positionKey()] = 1; }
+
+  bool play(Move m) {
+    if (!result.empty() ||
+        std::find(legal.begin(), legal.end(), m) == legal.end())
+      return false;
+    quiet = typeIndex(board.pieceAt(m.from)) == 0 ||
+                    board.pieceAt(m.to) != Piece::Empty
+                ? 0
+                : quiet + 1;
+    board.makeMove(m);
+    history.push_back(m);
+    turn = turn == Color::White ? Color::Black : Color::White;
+    legal = movegen::generateLegalMoves(board, turn);
+    if (legal.empty()) {
+      if (!board.inCheck(turn))
+        result = L"Stalemate";
+      else
+        result = turn == Color::White ? L"Black wins by mate"
+                                      : L"White wins by mate";
+    } else if (insufficientMaterial())
+      result = L"Draw by material";
+    else if (quiet >= 100)
+      result = L"Draw by 50-move rule";
+    else if (++repetitions[positionKey()] >= 3)
+      result = L"Draw by repetition";
+    return true;
+  }
+};
