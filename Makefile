@@ -75,7 +75,7 @@ $(APP)/Contents/MacOS/StockSadit: app/mac.mm app/Info.plist $(GAME_DEPS)
 
 mac-zip: game
 	codesign --verify --strict $(APP)
-	lipo -verify_arch arm64 x86_64 $(APP)/Contents/MacOS/StockSadit
+	lipo $(APP)/Contents/MacOS/StockSadit -verify_arch arm64 x86_64
 	ditto -c -k --keepParent $(APP) $(BUILD)/StockSadit-macOS.zip
 endif
 endif
