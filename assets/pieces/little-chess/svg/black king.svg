@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="_Слой_2" data-name="Слой_2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: #dda15e;
+      }
+
+      .cls-2 {
+        fill-rule: evenodd;
+      }
+    </style>
+  </defs>
+  <g id="_Слой_1-2" data-name="Слой_1">
+    <g>
+      <rect id="bg" class="cls-1" width="512" height="512"/>
+      <path id="black_king" class="cls-2" d="M387.648,337.86l29.041-87.123c12.561-37.682-15.487-76.597-55.208-76.597h-78.952v-28.045h28.044v-53.057h-28.044v-28.045h-53.057v28.045h-28.045v53.057h28.045v28.045h-78.953c-39.721,0-67.769,38.914-55.208,76.597l29.041,87.123h-32.072v109.147h327.439v-109.147h-32.072Z"/>
+    </g>
+  </g>
+</svg>

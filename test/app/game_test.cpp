@@ -1,7 +1,109 @@
 #include "../../app/ui.h"
 #include "../test_support.h"
 
+static void testBrilliant() {
+  desktop::Window ui;
+  ui.press({799, 583}, false);
+  CHECK(ui.volume == 50 && ui.sliding, "Slider midpoint");
+  ui.release({999, 583}, false);
+  CHECK(ui.volume == 100 && !ui.sliding, "Clamp volume at maximum");
+  ui.click(700, 530);
+  ui.applyMove({12, 28}); // e4
+  CHECK(!ui.game.brilliant && !ui.takeSound(), "Safe move is quiet");
+  CHECK(ui.showUntil == std::chrono::steady_clock::time_point{},
+        "Ordinary move adds no delay");
+  std::promise<std::optional<Move>> engine;
+  ui.reply = engine.get_future();
+  engine.set_value(Move{51, 35}); // d5 is attacked by e4
+  CHECK(ui.poll() && ui.game.brilliant && ui.takeSound(),
+        "Engine move triggers badge and sound");
+  CHECK(ui.showUntil == std::chrono::steady_clock::time_point{},
+        "Engine badge does not delay the player's turn");
+  CHECK(!ui.takeSound(), "Do not replay on redraw");
+  ui.applyMove({28, 35}); // exd5 is attacked by the queen
+  CHECK(ui.game.brilliant && ui.takeSound(),
+        "Player capture on attacked square");
+  std::promise<std::optional<Move>> recapture;
+  ui.reply = recapture.get_future();
+  recapture.set_value(Move{59, 35});
+  CHECK(!ui.poll(), "Player brilliant briefly holds a ready engine reply");
+  ui.showUntil = std::chrono::steady_clock::now();
+  CHECK(ui.poll() && ui.showUntil == std::chrono::steady_clock::time_point{},
+        "Ordinary reply clears the badge timer");
+  CHECK(!ui.game.brilliant && !ui.takeSound(), "Safe reply removes badge");
+  ui.press({799, 583}, false);
+  ui.motion({640, 583});
+  ui.release({640, 583}, false);
+  CHECK(ui.volume == 0 && ui.playing, "Mute while playing");
+  ui.applyMove({10, 26}); // c4 is attacked by the queen on d5
+  CHECK(ui.game.brilliant && !ui.takeSound(), "Mute keeps the badge");
+  ui.click(700, 530);
+  CHECK(!ui.game.brilliant && ui.volume == 0,
+        "New game resets badge but keeps volume");
+}
+
+static void testGestures() {
+  desktop::Window ui;
+  ui.playing = true;
+  auto point = [&](int sq) { return desktop::center(sq, ui.player); };
+  auto gesture = [&](int from, int to, bool right) {
+    ui.press(point(from), right);
+    ui.motion(point(to));
+    ui.release(point(to), right);
+  };
+
+  ui.press(point(12), true);
+  CHECK(ui.motion(point(28)), "Arrow preview updates on a new square");
+  CHECK(!ui.motion(point(28) + desktop::Point{4, 5}),
+        "Arrow preview skips redundant redraws within one square");
+  ui.release(point(28), true);
+  gesture(6, 21, true);
+  CHECK(ui.arrows.size() == 2 && ui.game.history.empty(),
+        "Multiple arrows without moves");
+  CHECK(desktop::arrowShape({6, 21}, ui.player).size() == 9,
+        "Knight arrow bends");
+  CHECK(desktop::arrowShape({12, 28}, ui.player).size() == 7,
+        "Pawn arrow is straight");
+  gesture(6, 21, true);
+  CHECK(ui.arrows.size() == 1 && ui.arrows.front().from == 12,
+        "Toggle one arrow");
+  gesture(36, 36, true);
+  CHECK(ui.marked[36], "Right click marks a square");
+  gesture(12, 12, false);
+  CHECK(ui.selected == 12 && ui.arrows.empty() && !ui.marked[36],
+        "Click clears annotations and selects");
+  gesture(28, 28, false);
+  CHECK(ui.game.board.pieceAt(28) == Piece::WhitePawn && ui.reply.valid(),
+        "Click-to-move");
+  ui.stopSearch();
+  ui.player = Color::Black;
+  for (int sq = 0; sq < 64; ++sq)
+    CHECK(ui.hit(point(sq)) == sq, "Flipped board targets");
+  ui.press(point(52), false);
+  CHECK(!ui.gesture && !ui.motion(point(36)),
+        "Left drag does not initiate a gesture or redraw");
+  ui.release(point(36), false);
+  CHECK(ui.selected == 52 && ui.game.history.size() == 1,
+        "Releasing on a legal destination does not move the piece");
+  gesture(36, 36, false);
+  CHECK(ui.game.board.pieceAt(36) == Piece::BlackPawn && ui.reply.valid(),
+        "Second click moves Black's piece");
+  ui.stopSearch();
+  ui.player = Color::White;
+  ui.game = Game{};
+  CHECK(ui.game.play({8, 24}) && ui.game.play({55, 39}) &&
+            ui.game.play({24, 32}) && ui.game.play({39, 31}) &&
+            ui.game.play({32, 40}) && ui.game.play({31, 23}) &&
+            ui.game.play({40, 49}) && ui.game.play({23, 14}),
+        "Set up promotion");
+  gesture(49, 49, false);
+  gesture(56, 56, false);
+  CHECK(ui.promotions.size() == 4, "Click promotion offers all four choices");
+}
+
 int main() {
+  testBrilliant();
+  testGestures();
   CHECK(chooseColor(SideChoice::White, 1) == Color::White, "White selected");
   CHECK(chooseColor(SideChoice::Black, 0) == Color::Black, "Black selected");
   CHECK(chooseColor(SideChoice::Random, 42) == Color::White, "Even second");
@@ -10,6 +112,20 @@ int main() {
   CHECK(squareAt(0, 7, Color::Black) == 63, "Black sees h8 at bottom left");
 
   desktop::Window ui;
+  auto click = [&](desktop::Rect r) {
+    ui.click(r.X + r.Width / 2, r.Y + r.Height / 2);
+  };
+  CHECK(ui.style == desktop::Style::LittleChess, "Default to Little Chess");
+  click(desktop::styleTile(desktop::Style::Classic));
+  CHECK(ui.style == desktop::Style::Classic, "Select classic pieces");
+  CHECK(desktop::sprite(Piece::WhiteKing).X == 0 &&
+            desktop::sprite(Piece::WhiteKing).Y == 0 &&
+            desktop::sprite(Piece::BlackPawn).X == 2560 &&
+            desktop::sprite(Piece::BlackPawn).Y == 512,
+        "Sprite sheet corners");
+  auto cached = desktop::sprite(Piece::BlackKnight, 144);
+  CHECK(cached.X == 576 && cached.Y == 144 && cached.Width == 144,
+        "Cached sprite coordinates use the reduced atlas");
   for (int i = 1; i <= 5; ++i) {
     auto r = desktop::timeTile(i);
     ui.click(r.X + 1, r.Y + 1);
@@ -19,17 +135,20 @@ int main() {
             ui.budget == std::chrono::seconds(5),
         "Reject out-of-range times");
   CHECK(ui.timeKey('u') && !ui.budget, "Unlimited time");
-  ui.click(850, 280);
+  click(desktop::difficultyTile(2));
   CHECK(ui.difficulty == 2 && !ui.budget, "Difficulty preserves unlimited");
   CHECK(ui.timeKey('1') && ui.difficulty == 2, "Timing preserves difficulty");
-  ui.click(850, 375);
+  click(desktop::timeTile(0));
   CHECK(!ui.budget, "Click unlimited");
-  ui.click(760, 445);
+  click(desktop::tile(1));
   ui.click(700, 530);
   CHECK(ui.reply.valid() && !ui.timeKey('5'), "Time locked during play");
   ui.click(700, 530);
   CHECK(!ui.reply.valid() && !ui.playing,
         "New game interrupts unlimited search");
+  CHECK(ui.style == desktop::Style::Classic, "Keep style on new game");
+  click(desktop::styleTile(desktop::Style::LittleChess));
+  CHECK(ui.style == desktop::Style::LittleChess, "Switch back to Little Chess");
 
   for (auto player : {Color::White, Color::Black}) {
     Game game;

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="_Слой_2" data-name="Слой_2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: #fff;
+      }
+
+      .cls-2 {
+        fill: #aa6222;
+      }
+    </style>
+  </defs>
+  <g id="_Слой_1-2" data-name="Слой_1">
+    <g>
+      <rect id="bg" class="cls-2" width="512" height="512"/>
+      <g id="white_knight">
+        <path id="body" class="cls-1" d="M383.338,337.86l-36.382-36.382h36.382v-127.338c0-60.879-48.267-109.146-109.147-109.146h-109.147v36.382l-36.382-36.382v218.293h54.573l20.866-27.822,33.707-44.943h24.056l-90.955,127.338h-5.864s-72.764,0-72.764,0v109.147h327.44v-109.147h-36.382Z"/>
+        <circle id="eye" cx="183.236" cy="155.949" r="21.476"/>
+      </g>
+    </g>
+  </g>
+</svg>

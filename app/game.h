@@ -87,6 +87,7 @@ public:
   Color turn = Color::White;
   std::vector<Move> legal = movegen::generateLegalMoves(board, turn);
   std::vector<Move> history;
+  bool brilliant = false;
   // Indexed by the player who took the piece.
   std::array<std::vector<Piece>, 2> captures;
   std::wstring result;
@@ -108,6 +109,8 @@ public:
     board.makeMove(m);
     history.push_back(m);
     turn = turn == Color::White ? Color::Black : Color::White;
+    // Check after captures, en passant and promotions have changed the board.
+    brilliant = board.isSquareAttacked(m.to, turn);
     legal = movegen::generateLegalMoves(board, turn);
     if (legal.empty()) {
       if (!board.inCheck(turn))

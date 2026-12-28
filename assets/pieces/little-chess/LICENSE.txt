@@ -1,0 +1,12 @@
+Little Chess — 2D Chess Asset Pack
+Author: gexclash (https://github.com/gexclash)
+
+License: CC0 1.0 Universal (Public Domain Dedication)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+To the extent possible under law, the author has waived all copyright and
+related or neighboring rights to this work. You can copy, modify, distribute
+and use the work, even for commercial purposes, all without asking permission.
+
+Attribution is not required but appreciated:
+  "Little Chess by gexclash — https://github.com/gexclash"

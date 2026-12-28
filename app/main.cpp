@@ -7,7 +7,10 @@
 // GDI+ needs the Windows property types declared first.
 #include <objidl.h>
 
+#include "sound.h"
 #include <gdiplus.h>
+#include <memory>
+#include <shlwapi.h>
 
 namespace {
 using Gdiplus::Graphics;
@@ -18,12 +21,71 @@ using Gdiplus::SolidBrush;
 using namespace desktop;
 Gdiplus::Color native(Ink c) { return Gdiplus::Color(c.a, c.r, c.g, c.b); }
 RectF native(Rect r) { return RectF(r.X, r.Y, r.Width, r.Height); }
+constexpr wchar_t preferences[] = L"Software\\StockSadit";
+Microsoft::WRL::ComPtr<IStream> resourceStream(HINSTANCE instance, int id) {
+  Microsoft::WRL::ComPtr<IStream> stream;
+  auto resource = FindResourceW(instance, MAKEINTRESOURCEW(id), RT_RCDATA);
+  if (resource) {
+    auto data = static_cast<const BYTE *>(
+        LockResource(LoadResource(instance, resource)));
+    if (data)
+      stream.Attach(
+          SHCreateMemStream(data, SizeofResource(instance, resource)));
+  }
+  return stream;
+}
+// Downsample once at startup. A 2x atlas also covers high-DPI windows.
+constexpr int spritePixels = cell * 2;
+std::unique_ptr<Gdiplus::Bitmap> cachedImage(HINSTANCE instance, int id,
+                                             int width, int height) {
+  auto stream = resourceStream(instance, id);
+  if (!stream)
+    return {};
+  Gdiplus::Bitmap source(stream.Get());
+  if (source.GetLastStatus() != Gdiplus::Ok)
+    return {};
+  auto result =
+      std::make_unique<Gdiplus::Bitmap>(width, height, PixelFormat32bppPARGB);
+  Graphics g(result.get());
+  g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+  g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+  if (g.DrawImage(&source, 0, 0, width, height) != Gdiplus::Ok)
+    return {};
+  return result;
+}
+
 struct WindowsUI : Window {
+  std::unique_ptr<Gdiplus::Bitmap> sheet, icon, buffer;
+  std::unique_ptr<BrilliantSound> sound;
+
+  void syncSound() {
+    if (sound)
+      sound->update(volume, takeSound(), playing);
+  }
+
+  void loadPieces(HINSTANCE instance) {
+    DWORD classic = 0, bytes = sizeof(classic);
+    RegGetValueW(HKEY_CURRENT_USER, preferences, L"ClassicPieces",
+                 RRF_RT_REG_DWORD, nullptr, &classic, &bytes);
+    if (classic)
+      style = Style::Classic;
+    DWORD saved = 0;
+    bytes = sizeof(saved);
+    if (RegGetValueW(HKEY_CURRENT_USER, preferences, L"Volume",
+                     RRF_RT_REG_DWORD, nullptr, &saved,
+                     &bytes) == ERROR_SUCCESS &&
+        saved <= 100)
+      volume = int(saved);
+    sheet = cachedImage(instance, 101, 6 * spritePixels, 2 * spritePixels);
+    icon = cachedImage(instance, 102, 58, 58);
+  }
+
   HWND combo{};
   HFONT font{};
   float scale = 1, left = 0, top = 0;
 
   void layout(int w, int h) {
+    buffer.reset();
     scale = std::min(w / float(width), h / float(height));
     left = (w - width * scale) / 2;
     top = (h - height * scale) / 2;
@@ -34,7 +96,7 @@ struct WindowsUI : Window {
     if (font)
       DeleteObject(font);
     font = next;
-    MoveWindow(combo, int(left + 656 * scale), int(top + 182 * scale),
+    MoveWindow(combo, int(left + 656 * scale), int(top + 123 * scale),
                int(268 * scale), int(180 * scale), TRUE);
   }
 
@@ -43,6 +105,10 @@ struct WindowsUI : Window {
 struct WindowsCanvas : Canvas {
   Graphics &g;
   explicit WindowsCanvas(Graphics &graphics) : g(graphics) {}
+  void badge(Rect r) override {
+    if (ui.icon)
+      g.DrawImage(ui.icon.get(), native(r));
+  }
   void fill(Rect r, Ink color) override {
     SolidBrush brush(native(color));
     g.FillRectangle(&brush, native(r));
@@ -63,9 +129,15 @@ struct WindowsCanvas : Canvas {
     g.DrawString(text.c_str(), -1, &font, native(rect), &format, &brush);
   }
 
-  void piece(Piece p, Rect r) override {
+  void piece(Piece p, Rect r, Style style) override {
     if (p == Piece::Empty)
       return;
+    if (style == Style::LittleChess && ui.sheet) {
+      auto src = sprite(p, spritePixels);
+      g.DrawImage(ui.sheet.get(), native(squareIn(r)), src.X, src.Y, src.Width,
+                  src.Height, Gdiplus::UnitPixel);
+      return;
+    }
     // Fill the solid silhouette before adding the white piece's interior lines.
     Gdiplus::FontFamily family(L"Segoe UI Symbol");
     wchar_t symbol = wchar_t(0x265f - typeIndex(p));
@@ -93,6 +165,14 @@ struct WindowsCanvas : Canvas {
     g.FillPath(&dark, &path);
   }
 
+  void polygon(const std::vector<Point> &points, Ink color) override {
+    std::vector<PointF> path;
+    for (auto p : points)
+      path.emplace_back(p.x, p.y);
+    SolidBrush brush(native(color));
+    g.FillPolygon(&brush, path.data(), int(path.size()));
+  }
+
   void marker(float x, float y, bool capture) override {
     SolidBrush dot(Gdiplus::Color(140, 20, 61, 57));
     Pen ring(Gdiplus::Color(160, 20, 61, 57), 5);
@@ -108,25 +188,33 @@ void paint(HWND hwnd) {
   RECT r;
   GetClientRect(hwnd, &r);
   if (r.right && r.bottom) {
-    Gdiplus::Bitmap buffer(r.right, r.bottom);
+    if (!ui.buffer)
+      ui.buffer = std::make_unique<Gdiplus::Bitmap>(r.right, r.bottom,
+                                                    PixelFormat32bppPARGB);
     {
-      Graphics g(&buffer);
+      Graphics g(ui.buffer.get());
       g.Clear(native(night));
       g.TranslateTransform(ui.left, ui.top);
       g.ScaleTransform(ui.scale, ui.scale);
       g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
       g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+      g.SetInterpolationMode(Gdiplus::InterpolationModeBilinear);
+      g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
       WindowsCanvas canvas(g);
       board(canvas, ui);
       sidebar(canvas, ui);
     }
     Graphics screen(dc);
-    screen.DrawImage(&buffer, 0, 0, r.right, r.bottom);
+    screen.DrawImage(ui.buffer.get(), 0, 0, r.right, r.bottom);
   }
   EndPaint(hwnd, &ps);
 }
 
 LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
+  auto cursor = [l]() -> Point {
+    return {(GET_X_LPARAM(l) - ui.left) / ui.scale,
+            (GET_Y_LPARAM(l) - ui.top) / ui.scale};
+  };
   switch (msg) {
   case WM_CREATE:
     ui.combo = CreateWindowW(
@@ -146,11 +234,43 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
   case WM_PAINT:
     paint(hwnd);
     return 0;
+  case WM_MOUSEMOVE:
+    if (ui.motion(cursor())) {
+      if (ui.sliding)
+        ui.syncSound();
+      InvalidateRect(hwnd, nullptr, FALSE);
+    }
+    return 0;
+  case WM_CAPTURECHANGED:
+  case WM_CANCELMODE:
+    ui.gesture.reset();
+    ui.sliding = false;
+    if (GetCapture() == hwnd)
+      ReleaseCapture();
+    InvalidateRect(hwnd, nullptr, FALSE);
+    return 0;
+  case WM_RBUTTONDOWN:
   case WM_LBUTTONDOWN:
+  case WM_RBUTTONUP:
+  case WM_LBUTTONUP: {
+    auto previous = ui.style;
     if (!ui.playing)
       ui.version = int(SendMessage(ui.combo, CB_GETCURSEL, 0, 0));
-    ui.click((GET_X_LPARAM(l) - ui.left) / ui.scale,
-             (GET_Y_LPARAM(l) - ui.top) / ui.scale);
+    if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN) {
+      ui.press(cursor(), msg == WM_RBUTTONDOWN);
+      if (ui.gesture || ui.sliding)
+        SetCapture(hwnd);
+    } else {
+      ui.release(cursor(), msg == WM_RBUTTONUP);
+      if (!ui.gesture && !ui.sliding && GetCapture() == hwnd)
+        ReleaseCapture();
+    }
+    ui.syncSound();
+    if (previous != ui.style) {
+      DWORD classic = ui.style == Style::Classic;
+      RegSetKeyValueW(HKEY_CURRENT_USER, preferences, L"ClassicPieces",
+                      REG_DWORD, &classic, sizeof(classic));
+    }
     ShowWindow(ui.combo, ui.playing ? SW_HIDE : SW_SHOW);
     if (ui.reply.valid())
       SetTimer(hwnd, 1, 50, nullptr);
@@ -158,14 +278,20 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
       KillTimer(hwnd, 1);
     InvalidateRect(hwnd, nullptr, FALSE);
     return 0;
+  }
   case WM_TIMER:
     if (ui.poll()) {
+      ui.syncSound();
+      if (!ui.sliding && GetCapture() == hwnd)
+        ReleaseCapture();
       KillTimer(hwnd, 1);
       InvalidateRect(hwnd, nullptr, FALSE);
     }
     return 0;
   case WM_DESTROY:
     ui.stopSearch();
+    RegSetKeyValueW(HKEY_CURRENT_USER, preferences, L"Volume", REG_DWORD,
+                    &ui.volume, sizeof(ui.volume));
     if (ui.font)
       DeleteObject(ui.font);
     PostQuitMessage(0);
@@ -181,6 +307,12 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
   Gdiplus::GdiplusStartupInput input;
   if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok)
     return 1;
+  ui.loadPieces(instance);
+  const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+  if (com) {
+    ui.sound = std::make_unique<BrilliantSound>();
+    ui.sound->init(resourceStream(instance, 103).Get());
+  }
   WNDCLASSW wc{};
   wc.style = CS_HREDRAW | CS_VREDRAW;
   wc.lpfnWndProc = procedure;
@@ -208,6 +340,12 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
       DispatchMessage(&msg);
     }
   }
+  ui.sheet.reset();
+  ui.icon.reset();
+  ui.buffer.reset();
+  ui.sound.reset();
+  if (com)
+    CoUninitialize();
   Gdiplus::GdiplusShutdown(token);
   return hwnd ? 0 : 1;
 }
