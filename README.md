@@ -1,6 +1,19 @@
 # StockSadit
 
-Play chess against StockSadit v1 in a native Windows desktop window. The game uses the project's C++ move generator, evaluation and alpha-beta search.
+Play chess against StockSadit v1 on Windows or macOS. Both desktop apps use the same C++ move generator, evaluation, search and game controls.
+
+## Build and play on macOS
+
+Use a Mac running macOS 13 or later with recent Xcode Command Line Tools that support C++23. To install the tools, run `xcode-select --install` in Terminal. From the extracted repository or clone, run
+
+```sh
+make game
+open build/StockSadit.app
+```
+
+The app includes Apple silicon and Intel binaries. Run `make mac-zip` to verify both architectures and package the bundle as `build/StockSadit-macOS.zip`. Keep the app inside this ZIP when sharing it so the executable permissions survive the transfer.
+
+The Mac build is ad hoc signed and has no Apple notarization. [macOS may block downloaded copies](https://support.apple.com/en-us/102445). You can build from source locally using the commands above.
 
 ## Build and play on Windows
 
@@ -50,7 +63,9 @@ You can also double-click **StockSadit.exe** in the **build** folder. Close the 
 4. Click a piece to see its legal destinations, then click a destination. To castle, move the king two squares. For promotion, click the piece you want.
 5. Click **New game** to return to setup and discard the current game.
 
-The sidebar shows the latest moves. Games end on checkmate, stalemate or insufficient material. The app also declares a draw automatically on threefold repetition or after 50 moves by each side without a pawn move or capture.
+The sidebar shows recent moves and both capture totals. **White took** shows the black pieces captured by White. **Black took** shows the white pieces captured by Black. Captures appear in move order and reset with each new game.
+
+Games end on checkmate, stalemate or insufficient material. The app also declares a draw automatically on threefold repetition or after 50 moves by each side without a pawn move or capture.
 
 ## Difficulty
 
@@ -66,4 +81,11 @@ One depth level represents one move by one side. All levels finish depth 3 even 
 
 If you have MinGW Make installed, `mingw32-make game` builds the same Windows executable. Run `mingw32-make test` to build and run the test suite. The default target builds the tests only.
 
-The desktop UI uses Windows APIs and GDI+. On other systems, the engine and game logic tests can be built separately with `make test` and a C++23 compiler.
+On macOS and Linux, run `make test` with a C++23 compiler. The Windows frontend uses GDI+ and the Mac frontend uses Cocoa.
+
+## Build both downloads from GitHub
+
+1. Push the code to `main`. In **Actions**, choose **Build StockSadit** and click **Run workflow** on `main`. This manual workflow runs the tests and builds both apps without publishing a release.
+2. Open the completed run and download **Windows** and **macOS** under **Artifacts**. Extract each outer archive once to get `StockSadit.exe` and `StockSadit-macOS.zip`.
+3. Test the apps before publishing. Check that the game starts on both sides and that captures appear and clear after **New game**.
+4. Under **Releases**, draft a release using a new tag on the same commit you built. Attach both files and select **Set as latest release** before publishing. Keep older tags and their downloads intact.

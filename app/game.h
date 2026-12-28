@@ -2,6 +2,7 @@
 #include "../namespaces/movegen.h"
 #include "../namespaces/search.h"
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <ctime>
 #include <map>
@@ -85,6 +86,8 @@ public:
   Color turn = Color::White;
   std::vector<Move> legal = movegen::generateLegalMoves(board, turn);
   std::vector<Move> history;
+  // Indexed by the player who took the piece.
+  std::array<std::vector<Piece>, 2> captures;
   std::wstring result;
 
   Game() { repetitions[positionKey()] = 1; }
@@ -93,10 +96,14 @@ public:
     if (!result.empty() ||
         std::find(legal.begin(), legal.end(), m) == legal.end())
       return false;
-    quiet = typeIndex(board.pieceAt(m.from)) == 0 ||
-                    board.pieceAt(m.to) != Piece::Empty
-                ? 0
-                : quiet + 1;
+    const bool pawn = typeIndex(board.pieceAt(m.from)) == 0;
+    Piece taken = board.pieceAt(m.to);
+    // A legal diagonal pawn move to an empty square is en passant.
+    if (pawn && taken == Piece::Empty && m.from % 8 != m.to % 8)
+      taken = board.pieceAt(m.from / 8 * 8 + m.to % 8);
+    if (taken != Piece::Empty)
+      captures[colorIndex(turn)].push_back(taken);
+    quiet = pawn || taken != Piece::Empty ? 0 : quiet + 1;
     board.makeMove(m);
     history.push_back(m);
     turn = turn == Color::White ? Color::Black : Color::White;

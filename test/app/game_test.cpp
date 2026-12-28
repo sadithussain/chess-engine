@@ -26,6 +26,23 @@ int main() {
     CHECK(game.turn == player, "Player moves next");
   }
 
+  Game captures;
+  CHECK(captures.play({12, 28}) && captures.play({51, 35}) &&
+            captures.play({28, 35}) && captures.play({59, 35}),
+        "e4 d5 exd5 Qxd5");
+  CHECK(captures.captures[0] == std::vector{Piece::BlackPawn} &&
+            captures.captures[1] == std::vector{Piece::WhitePawn},
+        "Credit each capture to the correct side");
+  captures = Game{};
+  CHECK(captures.captures[0].empty() && captures.captures[1].empty(),
+        "New game clears captures");
+  CHECK(captures.play({12, 28}) && captures.play({48, 40}) &&
+            captures.play({28, 36}) && captures.play({51, 35}) &&
+            captures.play({36, 43}),
+        "White takes en passant");
+  CHECK(captures.captures[0] == std::vector{Piece::BlackPawn},
+        "En passant records the pawn behind the target");
+
   Game mate;
   CHECK(!mate.play({12, 36}) && mate.history.empty(), "Reject illegal push");
   CHECK(mate.play({13, 21}) && mate.play({52, 36}) && mate.play({14, 30}) &&

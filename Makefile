@@ -3,6 +3,8 @@
 # Usage (use mingw32-make on Windows, make elsewhere):
 #   mingw32-make          Build every test program into build/
 #   mingw32-make game     Build the Windows desktop app
+#   make game             Build the universal macOS app on a Mac
+#   make mac-zip          Package the macOS app for distribution
 #   mingw32-make test     Build and run every test program
 #   mingw32-make clean    Delete the build/ folder
 #
@@ -50,13 +52,32 @@ RUN_TESTS := $(TEST_BINS:%=run/%)
 
 all: $(TEST_BINS)
 
+GAME_DEPS := $(LIB_SRCS) $(wildcard app/*.h classes/*.h enums/*.h namespaces/*.h structs/*.h) Makefile
+
 ifeq ($(OS),Windows_NT)
 .PHONY: game
 game: $(BUILD)/StockSadit.exe
 
-$(BUILD)/StockSadit.exe: app/main.cpp app/game.h $(LIB_SRCS) $(wildcard classes/*.h enums/*.h namespaces/*.h structs/*.h) Makefile
+$(BUILD)/StockSadit.exe: app/main.cpp $(GAME_DEPS)
 	@$(call mkdir,$(@D))
 	$(CXX) $(CXXFLAGS) -O2 -static -mwindows app/main.cpp $(LIB_SRCS) -o $@ -lgdiplus -lgdi32 -luser32
+else
+ifeq ($(shell uname -s),Darwin)
+APP := $(BUILD)/StockSadit.app
+.PHONY: game mac-zip
+game: $(APP)/Contents/MacOS/StockSadit
+
+$(APP)/Contents/MacOS/StockSadit: app/mac.mm app/Info.plist $(GAME_DEPS)
+	mkdir -p $(@D)
+	cp app/Info.plist $(APP)/Contents/Info.plist
+	clang++ $(CXXFLAGS) -O2 -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -fobjc-arc app/mac.mm $(LIB_SRCS) -framework Cocoa -o $@
+	codesign --force --sign - $(APP)
+
+mac-zip: game
+	codesign --verify --strict $(APP)
+	lipo -verify_arch arm64 x86_64 $(APP)/Contents/MacOS/StockSadit
+	ditto -c -k --keepParent $(APP) $(BUILD)/StockSadit-macOS.zip
+endif
 endif
 
 # Build every test program first, then run them all. Depending on

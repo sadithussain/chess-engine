@@ -1,0 +1,39 @@
+name: Build StockSadit
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test and package universal app
+        run: |
+          make -j 3 test CXX=clang++
+          make mac-zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macOS
+          path: build/StockSadit-macOS.zip
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-make
+      - name: Test and build Windows app
+        shell: msys2 {0}
+        run: |
+          mingw32-make test
+          mingw32-make game
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows
+          path: build/StockSadit.exe
+          if-no-files-found: error
