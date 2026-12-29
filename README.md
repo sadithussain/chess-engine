@@ -40,7 +40,7 @@ g++ --version
 
 ### 2. Build the game
 
-Close any running copy of StockSadit. From the repository root in PowerShell, run the local build script. It embeds the pieces, badge and sound into the executable. No Make installation or GitHub Actions run is required.
+Close any running copy of StockSadit. From the repository root in PowerShell, run the local build script. It embeds the chess pieces into the executable. No Make installation or GitHub Actions run is required.
 
 ```powershell
 .\build-windows.cmd
@@ -59,22 +59,16 @@ You can also double-click **StockSadit.exe** in the **build** folder. Close the 
 1. Select **StockSadit v1** in the engine dropdown. This is the first and only version available.
 2. Pick a difficulty and a time limit per engine move. Choose **White**, **Black** or **Random** and click **Start game**. Random picks White on even Unix seconds and Black on odd seconds.
 3. Your pieces appear at the bottom. White moves first, so the engine opens when you play Black.
-4. Click a piece to see its legal destinations, then click the destination to move. To castle, move the king two squares. For promotion, click the piece you want.
+4. Drag a piece with the left mouse button and release on a legal destination, or click the piece and then its destination. Dropping on an illegal square or outside the board cancels the move. To castle, move the king two squares. For promotion, click the piece you want.
 5. Click **New game** to return to setup and discard the current game.
 
 **Draw on the board** by dragging with the right mouse button. Draw the same arrow again to remove it. Knight moves get an L-shaped arrow. Right-click a square to toggle a red highlight. A left click on the board or a move by either side clears the annotations.
 
-The sidebar shows recent moves and both capture totals. **White took** shows the black pieces captured by White. **Black took** shows the white pieces captured by Black. Captures appear in move order and reset with each new game.
+Each move shows the piece that moved and its starting and ending squares. Click a move to review it, or step through the game with **Back** and **Next** or the left and right arrow keys. **First** shows the starting position. **Live** returns to the latest move. Review is read-only and holds any pending bot reply until you return to live play.
+
+The board, captures and evaluation bar follow the selected position. The white portion grows when White is ahead. Positive scores favor White and negative scores favor Black. Scores are in pawns and use the engine's static material and piece-placement evaluation. Draws center the bar and checkmate fills it with the winner's color.
 
 Games end on checkmate, stalemate or insufficient material. The app also declares a draw automatically on threefold repetition or after 50 moves by each side without a pawn move or capture.
-
-## Brilliant moves and sound
-
-When either side moves onto a square attacked by the opponent in the resulting position, StockSadit shows the Brilliant badge beside the piece until the next move and plays the Witty Alien clip. Defended pieces count too. This effect is independent of the engine evaluation.
-
-Only a player's Brilliant move holds an instant engine reply so the badge stays visible for at least 0.9 seconds. The engine searches during that interval. Ordinary moves have no added delay.
-
-Drag **Volume** in setup or during play. It starts at 25% and remembers your setting. At 0% the badge still appears silently. Both desktop packages include the image and audio.
 
 ## Piece style
 

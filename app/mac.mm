@@ -54,16 +54,10 @@ NSString *stringFor(const std::wstring &text) {
 
 struct MacCanvas : ui::Canvas {
   NSImage *sheet;
-  NSImage *icon;
-  MacCanvas(NSImage *image, NSImage *badgeImage)
-      : sheet(image), icon(badgeImage) {}
-  void badge(ui::Rect r) override {
-    [icon drawInRect:NSMakeRect(r.X, r.Y, r.Width, r.Height)
-              fromRect:NSZeroRect
-             operation:NSCompositingOperationSourceOver
-              fraction:1.0
-        respectFlipped:YES
-                 hints:nil];
+  NSView *view;
+  MacCanvas(NSImage *image, NSView *owner) : sheet(image), view(owner) {}
+  bool visible(ui::Rect r) override {
+    return [view needsToDrawRect:NSMakeRect(r.X, r.Y, r.Width, r.Height)];
   }
   void fill(ui::Rect r, ui::Ink ink) override {
     [color(ink) setFill];
@@ -143,8 +137,7 @@ struct MacCanvas : ui::Canvas {
 @interface ChessView : NSView {
   desktop::Window state;
   NSImage *sheet;
-  NSImage *icon;
-  NSSound *sound;
+  std::optional<desktop::Frame> rendered;
   NSPopUpButton *versions;
 }
 @end
@@ -154,10 +147,24 @@ struct MacCanvas : ui::Canvas {
   return YES;
 }
 
+- (void)refresh {
+  rendered->update(state, [self](desktop::Rect r) {
+    [self setNeedsDisplayInRect:NSMakeRect(r.X, r.Y, r.Width, r.Height)];
+  });
+}
+
 - (void)keyDown:(NSEvent *)event {
   NSString *keys = event.charactersIgnoringModifiers;
+  if (state.playing && keys.length == 1) {
+    unichar key = [keys characterAtIndex:0];
+    if (key == NSLeftArrowFunctionKey || key == NSRightArrowFunctionKey) {
+      if (state.seek(state.ply() + (key == NSLeftArrowFunctionKey ? -1 : 1)))
+        [self refresh];
+      return;
+    }
+  }
   if (keys.length == 1 && state.timeKey([keys characterAtIndex:0]))
-    self.needsDisplay = YES;
+    [self refresh];
   else
     [super keyDown:event];
 }
@@ -169,17 +176,10 @@ struct MacCanvas : ui::Canvas {
 - (instancetype)initWithFrame:(NSRect)frame {
   self = [super initWithFrame:frame];
   if (self) {
-    icon = cachedImage(@"brilliant", 29, 29);
-    NSURL *url = [[NSBundle mainBundle] URLForResource:@"brilliant"
-                                         withExtension:@"mp3"];
-    if (url)
-      sound = [[NSSound alloc] initWithContentsOfURL:url byReference:NO];
-    NSUserDefaults *prefs = [NSUserDefaults standardUserDefaults];
-    if ([prefs objectForKey:@"Volume"])
-      state.volume = std::clamp(int([prefs integerForKey:@"Volume"]), 0, 100);
     sheet = cachedImage(@"LittleChess", 6 * desktop::cell, 2 * desktop::cell);
     if ([[NSUserDefaults standardUserDefaults] boolForKey:@"ClassicPieces"])
       state.style = desktop::Style::Classic;
+    rendered.emplace(state);
     versions =
         [[NSPopUpButton alloc] initWithFrame:NSMakeRect(652, 121, 276, 34)
                                    pullsDown:NO];
@@ -192,27 +192,17 @@ struct MacCanvas : ui::Canvas {
 }
 
 - (void)drawRect:(NSRect)dirty {
-  MacCanvas canvas(sheet, icon);
+  MacCanvas canvas(sheet, self);
   canvas.fill({0, 0, desktop::width, desktop::height}, desktop::night);
-  desktop::board(canvas, state);
+  desktop::board(canvas, state, *rendered);
   desktop::sidebar(canvas, state);
-}
-
-- (void)syncSound {
-  sound.volume = state.volume / 100.f;
-  bool play = state.takeSound();
-  if (play || !state.playing || !state.volume)
-    [sound stop];
-  if (play) {
-    sound.currentTime = 0;
-    [sound play];
-  }
+  if (rendered->lifted != Piece::Empty)
+    canvas.piece(rendered->lifted, rendered->floating, state.style);
 }
 
 - (void)checkReply {
   if (state.poll()) {
-    [self syncSound];
-    self.needsDisplay = YES;
+    [self refresh];
   } else if (state.reply.valid())
     [self performSelector:@selector(checkReply) withObject:nil afterDelay:0.05];
 }
@@ -223,22 +213,19 @@ struct MacCanvas : ui::Canvas {
   NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
   state.version = int(versions.indexOfSelectedItem);
   auto previous = state.style;
-  bool adjusting = state.sliding;
+  if (!down && !right && !state.gesture)
+    return;
   desktop::Point point{float(p.x), float(p.y)};
   if (down)
     state.press(point, right);
   else
     state.release(point, right);
-  [self syncSound];
-  if (adjusting && !state.sliding)
-    [[NSUserDefaults standardUserDefaults] setInteger:state.volume
-                                               forKey:@"Volume"];
   if (state.style != previous)
     [[NSUserDefaults standardUserDefaults]
         setBool:(state.style == desktop::Style::Classic)
          forKey:@"ClassicPieces"];
   versions.hidden = state.playing;
-  self.needsDisplay = YES;
+  [self refresh];
   if (thinking && !state.reply.valid())
     [NSObject cancelPreviousPerformRequestsWithTarget:self
                                              selector:@selector(checkReply)
@@ -259,14 +246,12 @@ struct MacCanvas : ui::Canvas {
   [self handleButton:event down:NO right:YES];
 }
 - (void)mouseDragged:(NSEvent *)event {
-  if (!state.gesture && !state.sliding)
+  if (!state.gesture)
     return;
   NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
   if (!state.motion({float(p.x), float(p.y)}))
     return;
-  if (state.sliding)
-    [self syncSound];
-  self.needsDisplay = YES;
+  [self refresh];
 }
 - (void)rightMouseDragged:(NSEvent *)event {
   [self mouseDragged:event];

@@ -1,7 +1,9 @@
 #pragma once
+#include "../namespaces/eval.h"
 #include "game.h"
 #include <cmath>
 #include <future>
+#include <tuple>
 
 namespace desktop {
 struct Rect {
@@ -12,6 +14,7 @@ struct Rect {
 };
 
 struct Ink {
+  bool operator==(const Ink &) const = default;
   int a, r, g, b;
   constexpr Ink(int a, int r, int g, int b) : a(a), r(r), g(g), b(b) {}
   constexpr Ink(int r, int g, int b) : Ink(255, r, g, b) {}
@@ -20,8 +23,8 @@ struct Ink {
 constexpr int width = 980, height = 640, cell = 72;
 const Ink paper(246, 248, 243), mint(137, 229, 187), muted(165, 184, 183),
     night(17, 27, 33), panel(27, 41, 48), slate(44, 62, 69), black(22, 27, 34);
-const Rect action(656, 510, 268, 48);
-const Rect volumeTrack(731, 581, 136, 5);
+const Rect action(656, 520, 268, 52);
+inline Rect navigation(int i) { return {656.f + 68 * i, 464, 64, 36}; }
 inline Rect difficultyTile(int i) { return {656.f + 92 * i, 200, 84, 40}; }
 inline Rect timeTile(int seconds) {
   if (!seconds)
@@ -92,31 +95,40 @@ struct Window {
   struct Gesture {
     Point down, cursor;
     int from;
+    bool right;
     bool dragging = false;
+    bool deselectOnClick = false;
   };
   std::optional<Gesture> gesture;
   std::vector<Arrow> arrows;
   std::array<bool, 64> marked{};
-  int volume = 25;
-  bool sliding = false;
-  bool soundPending = false;
-  std::chrono::steady_clock::time_point showUntil{};
+  std::optional<int> review;
 
-  bool takeSound() {
-    bool play = soundPending && volume > 0;
-    soundPending = false;
-    return play;
+  int ply() const { return review.value_or(int(game.history.size())); }
+  const Position &position() const {
+    if (review)
+      return game.before[*review];
+    return game;
   }
-
-  void applyMove(Move move) {
-    if (!game.play(move))
-      return;
-    soundPending = game.brilliant;
-    showUntil = {};
-    // Give the player's badge time to appear even against an instant reply.
-    if (game.brilliant && game.turn != player)
-      showUntil =
-          std::chrono::steady_clock::now() + std::chrono::milliseconds(900);
+  int firstRow() const {
+    int rows = (int(game.history.size()) + 1) / 2;
+    return std::clamp((ply() - 1) / 2 - 1, 0, std::max(0, rows - 5));
+  }
+  Rect moveTile(int i) const {
+    return {696.f + 114 * (i % 2), 310.f + (i / 2 - firstRow()) * 29, 114, 29};
+  }
+  bool seek(int target) {
+    if (!playing || target < 0 || target > int(game.history.size()) ||
+        target == ply())
+      return false;
+    review = target;
+    if (target == int(game.history.size()))
+      review.reset();
+    selected = -1;
+    promotions.clear();
+    clearMarks();
+    gesture.reset();
+    return true;
   }
 
   void clearMarks() {
@@ -137,32 +149,26 @@ struct Window {
   }
 
   void press(Point p, bool right) {
-    if (gesture || sliding)
+    if (gesture)
       return;
-    if (!right && Rect{721, 565, 156, 37}.Contains(p.x, p.y)) {
-      sliding = true;
-      motion(p);
-      return;
-    }
     int from = hit(p);
     if (!right) {
       if (from >= 0)
         clearMarks();
+      if (playing && !review && promotions.empty() && from >= 0 &&
+          game.turn == player && movable(from)) {
+        gesture = Gesture{p, p, from, false, false, selected == from};
+        selected = from;
+        return;
+      }
       click(p.x, p.y);
     } else if (playing && from >= 0 && promotions.empty()) {
-      gesture = Gesture{p, p, from};
+      gesture = Gesture{p, p, from, true};
     }
   }
 
   // Return true only when motion changes something visible.
   bool motion(Point p) {
-    if (sliding) {
-      int previous = volume;
-      volume = std::clamp(
-          int(std::lround((p.x - volumeTrack.X) * 100 / volumeTrack.Width)), 0,
-          100);
-      return volume != previous;
-    }
     if (!gesture)
       return false;
     auto &drag = *gesture;
@@ -171,21 +177,27 @@ struct Window {
     auto d = p - drag.down;
     if (d.x * d.x + d.y * d.y >= 25)
       drag.dragging = true;
-    return drag.dragging && hit(previous) != hit(p);
+    if (!drag.dragging)
+      return false;
+    return drag.right ? hit(previous) != hit(p)
+                      : previous.x != p.x || previous.y != p.y;
   }
 
   void release(Point p, bool right) {
-    if (sliding && !right) {
-      motion(p);
-      sliding = false;
-      return;
-    }
-    if (!gesture || !right)
+    if (!gesture || gesture->right != right)
       return;
     motion(p);
     auto drag = *gesture;
     gesture.reset();
     int to = hit(p);
+    if (!right) {
+      if (drag.dragging) {
+        if (to < 0 || !tryDestination(to))
+          selected = -1;
+      } else if (drag.deselectOnClick)
+        selected = -1;
+      return;
+    }
     if (to < 0)
       return;
     if (to == drag.from) {
@@ -232,8 +244,7 @@ struct Window {
   }
 
   bool poll() {
-    if (!reply.valid() ||
-        (game.brilliant && std::chrono::steady_clock::now() < showUntil) ||
+    if (review || !reply.valid() ||
         reply.wait_for(std::chrono::milliseconds(0)) !=
             std::future_status::ready)
       return false;
@@ -241,7 +252,7 @@ struct Window {
     if (move) {
       clearMarks();
       gesture.reset();
-      applyMove(*move);
+      game.play(*move);
     }
     return true;
   }
@@ -265,8 +276,7 @@ struct Window {
       gesture.reset();
       playing = !playing;
       game = Game{};
-      showUntil = {};
-      soundPending = false;
+      review.reset();
       selected = -1;
       promotions.clear();
       if (playing) {
@@ -290,12 +300,24 @@ struct Window {
       }
       return;
     }
-    if (reply.valid() || !game.result.empty())
+    int count = int(game.history.size());
+    int targets[] = {0, ply() - 1, ply() + 1, count};
+    for (int i = 0; i < 4; ++i)
+      if (navigation(i).Contains(x, y)) {
+        seek(targets[i]);
+        return;
+      }
+    for (int i = firstRow() * 2; i < std::min(count, firstRow() * 2 + 10); ++i)
+      if (moveTile(i).Contains(x, y)) {
+        seek(i + 1);
+        return;
+      }
+    if (review || reply.valid() || !game.result.empty())
       return;
     if (!promotions.empty()) {
       for (int i = 0; i < int(promotions.size()); i++) {
         if (promotion(i).Contains(x, y)) {
-          applyMove(promotions[i]);
+          game.play(promotions[i]);
           advance();
           return;
         }
@@ -315,7 +337,7 @@ struct Window {
       if (m.promotion != Piece::Empty)
         promotions.push_back(m);
       else {
-        applyMove(m);
+        game.play(m);
         advance();
         return true;
       }
@@ -331,60 +353,160 @@ struct Canvas {
                      bool bold = false, bool center = false) = 0;
   virtual void piece(Piece p, Rect r, Style style) = 0;
   virtual void marker(float x, float y, bool capture) = 0;
-  virtual void badge(Rect r) = 0;
+  virtual bool visible(Rect r) = 0;
   virtual void polygon(const std::vector<Point> &points, Ink color) = 0;
 };
-inline void board(Canvas &g, const Window &ui) {
-  auto &game = ui.game;
-  Color bottom = ui.playing                       ? ui.player
-                 : ui.choice == SideChoice::Black ? Color::Black
-                                                  : Color::White;
-  bool check = game.board.inCheck(game.turn);
-  auto &drag = ui.gesture;
-  for (int row = 0; row < 8; row++)
-    for (int col = 0; col < 8; col++) {
-      int sq = squareAt(col, row, bottom);
-      Piece p = game.board.pieceAt(sq);
-      float x = 32 + col * cell, y = 32 + row * cell;
-      Rect r{x, y, cell, cell};
-      bool dark = (row + col) % 2;
+// Keep only the visible state. Platform paint requests can coalesce several
+// changes before a frame is presented.
+struct Frame {
+  struct Tile {
+    Piece piece;
+    Ink background = night;
+    bool marked, target;
+    bool operator==(const Tile &) const = default;
+  };
+  std::array<Tile, 64> tiles;
+  Color bottom;
+  Style style;
+  bool promotion;
+  std::vector<Arrow> arrows;
+  std::optional<Arrow> preview;
+  Piece lifted = Piece::Empty;
+  Rect floating{};
+
+  void movePiece(const Window::Gesture &drag) {
+    Point p = center(drag.from, bottom) + (drag.cursor - drag.down);
+    floating = {std::clamp(p.x - cell / 2, 32.f, 608.f - cell),
+                std::clamp(p.y - cell / 2, 32.f, 608.f - cell), cell, cell};
+  }
+  std::tuple<bool, SideChoice, int, int, std::optional<std::chrono::seconds>,
+             int, size_t, bool>
+      sidebarState;
+
+  explicit Frame(const Window &ui)
+      : bottom(ui.playing                       ? ui.player
+               : ui.choice == SideChoice::Black ? Color::Black
+                                                : Color::White),
+        style(ui.style), promotion(!ui.promotions.empty()), arrows(ui.arrows),
+        sidebarState(ui.playing, ui.choice, ui.version, ui.difficulty,
+                     ui.budget, ui.ply(), ui.game.history.size(),
+                     ui.reply.valid()) {
+    const auto &pos = ui.position();
+    bool check = pos.board.inCheck(pos.turn);
+    for (int sq = 0; sq < 64; ++sq) {
+      Piece p = pos.board.pieceAt(sq);
+      bool dark = (sq / 8 + sq % 8) % 2 == 0;
       Ink bg = dark ? Ink(98, 143, 133) : Ink(224, 235, 218);
-      if (!game.history.empty()) {
-        auto last = game.history.back();
+      if (ui.ply()) {
+        auto last = ui.game.history[ui.ply() - 1];
         if (last.from == sq || last.to == sq)
           bg = dark ? Ink(165, 190, 106) : Ink(213, 228, 143);
       }
-      if (check && typeIndex(p) == 5 && colorIndex(p) == colorIndex(game.turn))
+      if (check && typeIndex(p) == 5 && colorIndex(p) == colorIndex(pos.turn))
         bg = Ink(239, 131, 114);
-      if (sq == ui.selected)
-        bg = mint;
-      g.fill(r, bg);
-      if (ui.marked[sq])
-        g.fill(r, Ink(175, 235, 65, 65));
-      if (!col)
+      tiles[sq] = {p, sq == ui.selected ? mint : bg, ui.marked[sq], false};
+    }
+    if (ui.selected >= 0)
+      for (auto move : ui.game.legal)
+        if (move.from == ui.selected)
+          tiles[move.to].target = true;
+    if (ui.gesture && ui.gesture->dragging) {
+      if (!ui.gesture->right) {
+        auto &source = tiles[ui.gesture->from];
+        lifted = source.piece;
+        source.piece = Piece::Empty;
+        movePiece(*ui.gesture);
+        return;
+      }
+      int to = ui.hit(ui.gesture->cursor);
+      if (to >= 0 && to != ui.gesture->from)
+        preview = Arrow{ui.gesture->from, to};
+    }
+  }
+
+  template <class Invalidate, class Overlay>
+  void update(const Window &ui, Invalidate invalidate, Overlay overlay) {
+    // During a piece drag the board under the cursor stays unchanged.
+    if (lifted != Piece::Empty) {
+      overlay(floating);
+      if (ui.gesture && !ui.gesture->right && ui.gesture->dragging) {
+        movePiece(*ui.gesture);
+        overlay(floating);
+        return;
+      }
+    }
+    Frame next(ui);
+    if (next.lifted != Piece::Empty)
+      overlay(next.floating);
+    if (sidebarState != next.sidebarState || style != next.style)
+      invalidate(Rect{624, 32, 332, 576});
+    if (bottom != next.bottom)
+      invalidate(Rect{0, 30, 612, 610});
+    else if (promotion != next.promotion || style != next.style)
+      invalidate(Rect{32, 32, 576, 576});
+    else {
+      for (int sq = 0; sq < 64; ++sq)
+        if (tiles[sq] != next.tiles[sq]) {
+          Point c = center(sq, bottom);
+          invalidate(Rect{c.x - 36, c.y - 36, cell, cell});
+        }
+      auto damage = [&](Arrow arrow) {
+        Point a = center(arrow.from, bottom), b = center(arrow.to, bottom);
+        invalidate(Rect{std::min(a.x, b.x) - 20, std::min(a.y, b.y) - 20,
+                        std::abs(a.x - b.x) + 40, std::abs(a.y - b.y) + 40});
+      };
+      if (preview != next.preview) {
+        if (preview)
+          damage(*preview);
+        if (next.preview)
+          damage(*next.preview);
+      }
+      if (arrows != next.arrows) {
+        for (auto a : arrows)
+          if (std::find(next.arrows.begin(), next.arrows.end(), a) ==
+              next.arrows.end())
+            damage(a);
+        for (auto a : next.arrows)
+          if (std::find(arrows.begin(), arrows.end(), a) == arrows.end())
+            damage(a);
+      }
+    }
+    *this = std::move(next);
+  }
+
+  template <class Invalidate>
+  void update(const Window &ui, Invalidate invalidate) {
+    update(ui, invalidate, invalidate);
+  }
+};
+
+inline void board(Canvas &g, const Window &ui, const Frame &frame) {
+  Color bottom = frame.bottom;
+  for (int row = 0; row < 8; row++)
+    for (int col = 0; col < 8; col++) {
+      int sq = squareAt(col, row, bottom);
+      float x = 32 + col * cell, y = 32 + row * cell;
+      Rect r{x, y, cell, cell};
+      if (!col && g.visible({4, y, 24, 72}))
         g.label(std::to_wstring(sq / 8 + 1), {4, y, 24, 72}, 14, muted, true,
                 true);
-      if (row == 7)
+      if (row == 7 && g.visible({x, 608, 72, 30}))
         g.label(std::wstring(1, wchar_t('a' + sq % 8)), {x, 608, 72, 30}, 14,
                 muted, true, true);
-      g.piece(p, r, ui.style);
-      for (auto m : game.legal)
-        if (m.from == ui.selected && m.to == sq) {
-          g.marker(x, y, p != Piece::Empty);
-          break;
-        }
+      if (!g.visible(r))
+        continue;
+      const auto &tile = frame.tiles[sq];
+      g.fill(r, tile.background);
+      if (tile.marked)
+        g.fill(r, Ink(175, 235, 65, 65));
+      g.piece(tile.piece, r, ui.style);
+      if (tile.target)
+        g.marker(x, y, tile.piece != Piece::Empty);
     }
-  for (auto arrow : ui.arrows)
+  for (auto arrow : frame.arrows)
     g.polygon(arrowShape(arrow, bottom), Ink(205, 255, 143, 20));
-  if (drag && drag->dragging) {
-    int to = ui.hit(drag->cursor);
-    if (to >= 0 && to != drag->from)
-      g.polygon(arrowShape({drag->from, to}, bottom), Ink(165, 255, 177, 40));
-  }
-  if (game.brilliant) {
-    auto at = center(game.history.back().to, bottom);
-    g.badge({at.x + 12, at.y - 39, 29, 29});
-  }
+  if (frame.preview)
+    g.polygon(arrowShape(*frame.preview, bottom), Ink(165, 255, 177, 40));
   if (!ui.promotions.empty()) {
     g.fill({32, 32, 576, 576}, Ink(180, 17, 27, 33));
     g.label(L"Promote to", {176, 230, 288, 50}, 22, paper, true, true);
@@ -406,9 +528,10 @@ inline std::wstring notation(Move m) {
 }
 
 inline void sidebar(Canvas &g, const Window &ui) {
+  if (!g.visible({624, 32, 332, 576}))
+    return;
   g.fill({624, 32, 332, 576}, panel);
-  g.label(L"StockSadit", {652, ui.playing ? 54.f : 36.f, 280, 54}, 34, paper,
-          true);
+  g.label(L"StockSadit", {652, 36.f, 280, 54}, 34, paper, true);
   if (!ui.playing) {
     g.label(L"ENGINE VERSION", {654, 88, 268, 32}, 15, mint, true);
     g.label(L"DIFFICULTY", {654, 166, 268, 32}, 15, mint, true);
@@ -452,60 +575,83 @@ inline void sidebar(Canvas &g, const Window &ui) {
               {r.X + 38, r.Y, 92, 48}, 14, active ? night : paper, true, true);
     }
   } else {
-    g.fill({656, 126, 268, 2}, slate);
-    auto &game = ui.game;
+    const auto &game = ui.position();
+    int score = game.result.empty()
+                    ? eval::evaluatePosition(game.board, Color::White)
+                    : 0;
+    bool mate = !game.result.empty() && ui.game.legal.empty() &&
+                game.board.inCheck(game.turn);
+    float white = mate ? (game.turn == Color::Black ? 1.f : 0.f)
+                       : .5f + .5f * score / (400.f + std::abs(score));
+    int tenths = (std::abs(score) + 5) / 10;
+    std::wstring value = tenths == 0 ? L"" : score > 0 ? L"+" : L"-";
+    value += std::to_wstring(tenths / 10) + L"." + std::to_wstring(tenths % 10);
+    g.fill({656, 89, 208, 14}, night);
+    g.fill({656, 89, std::round(208 * white), 14}, paper);
+    g.fill({759, 86, 2, 20}, muted);
+    g.label(mate ? L"Mate" : value, {866, 80, 62, 32}, 15, paper, true, true);
+
     std::wstring side = ui.player == Color::White ? L"White" : L"Black";
     g.label(std::wstring(engines[ui.version].name) + L"  /  " +
                 levels[ui.difficulty].name,
-            {654, 130, 292, 26}, 15, muted);
+            {654, 110, 292, 22}, 14, muted);
     auto time = ui.budget ? std::to_wstring(ui.budget->count()) + L" s per move"
                           : L"Unlimited";
-    g.label(L"You: " + side + L"  /  Engine: " + time, {654, 155, 292, 26}, 15,
+    g.label(L"You: " + side + L"  /  Engine: " + time, {654, 132, 292, 22}, 14,
             muted);
+    int count = int(ui.game.history.size());
     std::wstring status = game.result;
     if (status.empty()) {
-      status = ui.reply.valid() ? L"Thinking..." : L"Your move";
+      if (ui.review)
+        status = L"Review  " + std::to_wstring(ui.ply()) + L" / " +
+                 std::to_wstring(count);
+      else
+        status = ui.reply.valid() ? L"Thinking..." : L"Your move";
       if (game.board.inCheck(game.turn))
         status += L"  ·  Check";
     }
-    g.label(status, {652, 180, 296, 50}, 24, mint, true);
+    g.label(status, {652, 154, 296, 36}, 21, mint, true);
     for (int sideIndex = 0; sideIndex < 2; sideIndex++) {
       const auto &taken = game.captures[sideIndex];
-      float y = 234.f + sideIndex * 55;
+      float y = 190.f + sideIndex * 48;
       g.label(std::wstring(sideIndex ? L"BLACK TOOK  " : L"WHITE TOOK  ") +
                   std::to_wstring(taken.size()),
-              {654, y, 268, 19}, 12, muted, true);
-      g.fill({656, y + 21, 268, 29}, Ink(169, 192, 185));
+              {654, y, 268, 18}, 12, muted, true);
+      g.fill({656, y + 18, 268, 27}, Ink(169, 192, 185));
       float spacing =
           taken.size() > 1 ? std::min(28.f, 238.f / (taken.size() - 1)) : 28.f;
       for (size_t i = 0; i < taken.size(); i++)
-        g.piece(taken[i], {658 + i * spacing, y + 21, 26, 28}, ui.style);
+        g.piece(taken[i], {658 + i * spacing, y + 18, 26, 26}, ui.style);
     }
-    g.label(L"WHITE", {704, 345, 100, 32}, 14, muted, true);
-    g.label(L"BLACK", {822, 345, 100, 32}, 14, muted, true);
-    int count = int(game.history.size());
-    int first = std::max(0, (count + 1) / 2 - 4);
-    for (int i = first * 2; i < count; i++) {
-      float y = 376 + (i / 2 - first) * 32;
-      if (i % 2 == 0) {
-        if (i % 4 == 0)
-          g.fill({656, y, 268, 32}, slate);
-        g.label(std::to_wstring(i / 2 + 1), {660, y, 44, 32}, 15, muted);
-      }
-      g.label(notation(game.history[i]), {704.f + 118 * (i % 2), y, 102, 32},
-              17, i == count - 1 ? mint : paper);
+    g.label(L"WHITE", {696, 286, 100, 24}, 13, muted, true);
+    g.label(L"BLACK", {810, 286, 100, 24}, 13, muted, true);
+    int first = ui.firstRow() * 2;
+    for (int i = first; i < std::min(count, first + 10); ++i) {
+      auto r = ui.moveTile(i);
+      if (i % 2 == 0)
+        g.label(std::to_wstring(i / 2 + 1), {656, r.Y, 40, 29}, 14, muted);
+      bool active = i + 1 == ui.ply();
+      if (active)
+        g.fill(r, mint);
+      auto move = ui.game.history[i];
+      Rect icon{r.X + 3, r.Y + 2, 25, 25};
+      if (!active)
+        g.fill(icon, Ink(169, 192, 185));
+      g.piece(ui.game.before[i].board.pieceAt(move.from), icon, ui.style);
+      g.label(notation(move), {r.X + 31, r.Y, 83, 29}, 15,
+              active ? night : paper, true);
+    }
+    const wchar_t *buttons[] = {L"First", L"Back", L"Next", L"Live"};
+    for (int i = 0; i < 4; ++i) {
+      bool enabled = i < 2 ? ui.ply() > 0 : ui.review.has_value();
+      g.fill(navigation(i), enabled ? slate : night);
+      g.label(buttons[i], navigation(i), 14, enabled ? paper : muted, true,
+              true);
     }
   }
   g.fill(action, mint);
   g.label(ui.playing ? L"New game" : L"Start game", action, 20, night, true,
           true);
-  g.label(L"Volume", {654, 566, 72, 34}, 15, muted, true);
-  g.fill(volumeTrack, slate);
-  float distance = volumeTrack.Width * ui.volume / 100;
-  g.fill({volumeTrack.X, volumeTrack.Y, distance, volumeTrack.Height}, mint);
-  g.fill({volumeTrack.X + distance - 5, 574, 10, 19}, paper);
-  g.label(ui.volume ? std::to_wstring(ui.volume) + L"%" : L"Mute",
-          {877, 566, 52, 34}, 14, mint, true, true);
 }
 
 } // namespace desktop

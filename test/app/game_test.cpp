@@ -1,47 +1,6 @@
 #include "../../app/ui.h"
 #include "../test_support.h"
 
-static void testBrilliant() {
-  desktop::Window ui;
-  ui.press({799, 583}, false);
-  CHECK(ui.volume == 50 && ui.sliding, "Slider midpoint");
-  ui.release({999, 583}, false);
-  CHECK(ui.volume == 100 && !ui.sliding, "Clamp volume at maximum");
-  ui.click(700, 530);
-  ui.applyMove({12, 28}); // e4
-  CHECK(!ui.game.brilliant && !ui.takeSound(), "Safe move is quiet");
-  CHECK(ui.showUntil == std::chrono::steady_clock::time_point{},
-        "Ordinary move adds no delay");
-  std::promise<std::optional<Move>> engine;
-  ui.reply = engine.get_future();
-  engine.set_value(Move{51, 35}); // d5 is attacked by e4
-  CHECK(ui.poll() && ui.game.brilliant && ui.takeSound(),
-        "Engine move triggers badge and sound");
-  CHECK(ui.showUntil == std::chrono::steady_clock::time_point{},
-        "Engine badge does not delay the player's turn");
-  CHECK(!ui.takeSound(), "Do not replay on redraw");
-  ui.applyMove({28, 35}); // exd5 is attacked by the queen
-  CHECK(ui.game.brilliant && ui.takeSound(),
-        "Player capture on attacked square");
-  std::promise<std::optional<Move>> recapture;
-  ui.reply = recapture.get_future();
-  recapture.set_value(Move{59, 35});
-  CHECK(!ui.poll(), "Player brilliant briefly holds a ready engine reply");
-  ui.showUntil = std::chrono::steady_clock::now();
-  CHECK(ui.poll() && ui.showUntil == std::chrono::steady_clock::time_point{},
-        "Ordinary reply clears the badge timer");
-  CHECK(!ui.game.brilliant && !ui.takeSound(), "Safe reply removes badge");
-  ui.press({799, 583}, false);
-  ui.motion({640, 583});
-  ui.release({640, 583}, false);
-  CHECK(ui.volume == 0 && ui.playing, "Mute while playing");
-  ui.applyMove({10, 26}); // c4 is attacked by the queen on d5
-  CHECK(ui.game.brilliant && !ui.takeSound(), "Mute keeps the badge");
-  ui.click(700, 530);
-  CHECK(!ui.game.brilliant && ui.volume == 0,
-        "New game resets badge but keeps volume");
-}
-
 static void testGestures() {
   desktop::Window ui;
   ui.playing = true;
@@ -79,15 +38,37 @@ static void testGestures() {
   ui.player = Color::Black;
   for (int sq = 0; sq < 64; ++sq)
     CHECK(ui.hit(point(sq)) == sq, "Flipped board targets");
+  gesture(52, 28, false);
+  CHECK(ui.game.history.size() == 1 && ui.selected == -1,
+        "Illegal drop does not move");
   ui.press(point(52), false);
-  CHECK(!ui.gesture && !ui.motion(point(36)),
-        "Left drag does not initiate a gesture or redraw");
+  ui.release({-5, 15}, false);
+  CHECK(!ui.gesture && ui.game.history.size() == 1,
+        "Drop outside cancels even without intermediate motion events");
+  desktop::Point grip{12, -8};
+  ui.press(point(52) + grip, false);
+  CHECK(!ui.motion(point(52) + grip + desktop::Point{2, 1}),
+        "Ignore click jitter");
+  CHECK(ui.motion(point(36)), "Left drag follows pointer on flipped board");
+  desktop::Frame frame(ui);
+  CHECK(frame.floating.X + 36 == point(36).x - grip.x &&
+            frame.floating.Y + 36 == point(36).y - grip.y,
+        "Drag keeps the original grab point under the cursor");
+  CHECK(frame.tiles[52].piece == Piece::Empty &&
+            frame.lifted == Piece::BlackPawn &&
+            ui.game.board.pieceAt(52) == Piece::BlackPawn,
+        "Lifting the piece only changes the display");
+  CHECK(ui.motion(point(36) + desktop::Point{4, 2}),
+        "Drag updates inside a square");
+  int repaints = 0, overlays = 0;
+  frame.update(
+      ui, [&](desktop::Rect) { ++repaints; },
+      [&](desktop::Rect) { ++overlays; });
+  CHECK(repaints == 0 && overlays == 2,
+        "Only old and new overlay bounds change during drag");
   ui.release(point(36), false);
-  CHECK(ui.selected == 52 && ui.game.history.size() == 1,
-        "Releasing on a legal destination does not move the piece");
-  gesture(36, 36, false);
   CHECK(ui.game.board.pieceAt(36) == Piece::BlackPawn && ui.reply.valid(),
-        "Second click moves Black's piece");
+        "Dropping moves Black's piece and starts one reply");
   ui.stopSearch();
   ui.player = Color::White;
   ui.game = Game{};
@@ -96,13 +77,79 @@ static void testGestures() {
             ui.game.play({32, 40}) && ui.game.play({31, 23}) &&
             ui.game.play({40, 49}) && ui.game.play({23, 14}),
         "Set up promotion");
-  gesture(49, 49, false);
-  gesture(56, 56, false);
-  CHECK(ui.promotions.size() == 4, "Click promotion offers all four choices");
+  gesture(49, 56, false);
+  CHECK(ui.promotions.size() == 4, "Drag capture offers all four promotions");
+}
+
+static void testReview() {
+  desktop::Window ui;
+  auto click = [&](desktop::Rect r) { ui.click(r.X + 2, r.Y + 2); };
+  click(desktop::action);
+  ui.game.play({12, 28});
+  ui.game.play({51, 35});
+  ui.game.play({28, 35});
+  std::promise<std::optional<Move>> reply;
+  ui.reply = reply.get_future();
+  reply.set_value(Move{59, 35});
+  click(desktop::navigation(1));
+  CHECK(ui.ply() == 2 && ui.position().captures[0].empty() &&
+            ui.position().board.pieceAt(35) == Piece::BlackPawn,
+        "Back restores board and captures");
+  CHECK(!ui.poll() && ui.game.history.size() == 3, "Hold reply during review");
+  click(desktop::navigation(0));
+  CHECK(ui.ply() == 0 && !ui.seek(-1), "First returns to initial position");
+  click(desktop::navigation(2));
+  CHECK(ui.ply() == 1, "Step forward");
+  click(ui.moveTile(1));
+  CHECK(ui.ply() == 2, "Jump to a listed move");
+  click(desktop::navigation(3));
+  CHECK(!ui.review && ui.poll() && ui.ply() == 4, "Resume pending reply");
+  CHECK(ui.game.before[3].board.pieceAt(59) == Piece::BlackQueen,
+        "Move icon uses the original piece");
+  ui.seek(0);
+  ui.press(desktop::center(12, ui.player), false);
+  CHECK(ui.selected == -1, "Past positions are read only");
+  click(desktop::action);
+  CHECK(!ui.review, "New game clears review");
+}
+
+static void testIncrementalPaint() {
+  desktop::Window ui;
+  ui.playing = true;
+  desktop::Frame frame(ui);
+  std::vector<desktop::Rect> dirty;
+  auto refresh = [&] {
+    dirty.clear();
+    frame.update(ui, [&](desktop::Rect r) { dirty.push_back(r); });
+  };
+  refresh();
+  CHECK(dirty.empty(), "Unchanged input needs no paint");
+  ui.press(desktop::center(12, ui.player), false);
+  refresh();
+  CHECK(dirty.size() == 3 && frame.tiles[20].target && frame.tiles[28].target,
+        "Selecting e2 repaints only e2, e3 and e4");
+  ui.selected = -1;
+  ui.game.play({12, 28});
+  refresh();
+  CHECK(dirty.size() == 4 && dirty.front().X == 624,
+        "Move repaints sidebar and three affected tiles");
+  ui.seek(0);
+  refresh();
+  CHECK(dirty.size() == 3 && frame.tiles[12].piece == Piece::WhitePawn,
+        "Review restores just two squares and the sidebar");
+  ui.press(desktop::center(6, ui.player), true);
+  ui.motion(desktop::center(21, ui.player));
+  refresh();
+  CHECK(dirty.size() == 1 && dirty.front().Width < 150,
+        "Knight arrow preview only damages its bounds");
+  ui.motion(desktop::center(23, ui.player));
+  refresh();
+  CHECK(dirty.size() == 2, "Moving preview clears its old bounds");
 }
 
 int main() {
-  testBrilliant();
+  testIncrementalPaint();
+  testReview();
   testGestures();
   CHECK(chooseColor(SideChoice::White, 1) == Color::White, "White selected");
   CHECK(chooseColor(SideChoice::Black, 0) == Color::Black, "Black selected");

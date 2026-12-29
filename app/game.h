@@ -42,7 +42,15 @@ inline constexpr Engine engines[] = {
        return search::timedMove(board, side, level.maxDepth, budget, cancel);
      }}};
 
-class Game {
+struct Position {
+  Board board = Board::startingPosition();
+  Color turn = Color::White;
+  // Indexed by the player who took the piece.
+  std::array<std::vector<Piece>, 2> captures;
+  std::wstring result;
+};
+
+class Game : public Position {
   // Include an en passant target only when it changes the legal moves.
   std::string positionKey() const {
     std::string key;
@@ -83,14 +91,9 @@ class Game {
   int quiet = 0;
 
 public:
-  Board board = Board::startingPosition();
-  Color turn = Color::White;
   std::vector<Move> legal = movegen::generateLegalMoves(board, turn);
   std::vector<Move> history;
-  bool brilliant = false;
-  // Indexed by the player who took the piece.
-  std::array<std::vector<Piece>, 2> captures;
-  std::wstring result;
+  std::vector<Position> before;
 
   Game() { repetitions[positionKey()] = 1; }
 
@@ -98,6 +101,7 @@ public:
     if (!result.empty() ||
         std::find(legal.begin(), legal.end(), m) == legal.end())
       return false;
+    before.push_back(*this);
     const bool pawn = typeIndex(board.pieceAt(m.from)) == 0;
     Piece taken = board.pieceAt(m.to);
     // A legal diagonal pawn move to an empty square is en passant.
@@ -109,8 +113,6 @@ public:
     board.makeMove(m);
     history.push_back(m);
     turn = turn == Color::White ? Color::Black : Color::White;
-    // Check after captures, en passant and promotions have changed the board.
-    brilliant = board.isSquareAttacked(m.to, turn);
     legal = movegen::generateLegalMoves(board, turn);
     if (legal.empty()) {
       if (!board.inCheck(turn))

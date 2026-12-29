@@ -7,10 +7,10 @@
 // GDI+ needs the Windows property types declared first.
 #include <objidl.h>
 
-#include "sound.h"
 #include <gdiplus.h>
 #include <memory>
 #include <shlwapi.h>
+#include <wrl/client.h>
 
 namespace {
 using Gdiplus::Graphics;
@@ -55,12 +55,31 @@ std::unique_ptr<Gdiplus::Bitmap> cachedImage(HINSTANCE instance, int id,
 }
 
 struct WindowsUI : Window {
-  std::unique_ptr<Gdiplus::Bitmap> sheet, icon, buffer;
-  std::unique_ptr<BrilliantSound> sound;
+  std::unique_ptr<Gdiplus::Bitmap> sheet, buffer;
+  std::unique_ptr<Gdiplus::Bitmap> composite, dragSprite;
+  Frame frame{*this};
+  std::vector<RECT> pending;
 
-  void syncSound() {
-    if (sound)
-      sound->update(volume, takeSound(), playing);
+  RECT pixels(Rect r) const {
+    return {LONG(std::floor(left + r.X * scale)),
+            LONG(std::floor(top + r.Y * scale)),
+            LONG(std::ceil(left + (r.X + r.Width) * scale)),
+            LONG(std::ceil(top + (r.Y + r.Height) * scale))};
+  }
+  void refresh(HWND hwnd) {
+    frame.update(
+        *this,
+        [&](Rect r) {
+          RECT area = pixels(r);
+          pending.push_back(area);
+          InvalidateRect(hwnd, &area, FALSE);
+        },
+        [&](Rect r) {
+          RECT area = pixels(r);
+          InvalidateRect(hwnd, &area, FALSE);
+        });
+    if (frame.lifted == Piece::Empty)
+      dragSprite.reset();
   }
 
   void loadPieces(HINSTANCE instance) {
@@ -69,15 +88,8 @@ struct WindowsUI : Window {
                  RRF_RT_REG_DWORD, nullptr, &classic, &bytes);
     if (classic)
       style = Style::Classic;
-    DWORD saved = 0;
-    bytes = sizeof(saved);
-    if (RegGetValueW(HKEY_CURRENT_USER, preferences, L"Volume",
-                     RRF_RT_REG_DWORD, nullptr, &saved,
-                     &bytes) == ERROR_SUCCESS &&
-        saved <= 100)
-      volume = int(saved);
+    frame = Frame(*this);
     sheet = cachedImage(instance, 101, 6 * spritePixels, 2 * spritePixels);
-    icon = cachedImage(instance, 102, 58, 58);
   }
 
   HWND combo{};
@@ -86,6 +98,8 @@ struct WindowsUI : Window {
 
   void layout(int w, int h) {
     buffer.reset();
+    composite.reset();
+    dragSprite.reset();
     scale = std::min(w / float(width), h / float(height));
     left = (w - width * scale) / 2;
     top = (h - height * scale) / 2;
@@ -105,9 +119,14 @@ struct WindowsUI : Window {
 struct WindowsCanvas : Canvas {
   Graphics &g;
   explicit WindowsCanvas(Graphics &graphics) : g(graphics) {}
-  void badge(Rect r) override {
-    if (ui.icon)
-      g.DrawImage(ui.icon.get(), native(r));
+  bool visible(Rect r) override {
+    // At fractional scales two adjacent tiles may share an edge pixel.
+    RECT area = ui.pixels(r);
+    return ui.pending.empty() ||
+           std::any_of(ui.pending.begin(), ui.pending.end(), [&](RECT dirty) {
+             RECT overlap;
+             return IntersectRect(&overlap, &area, &dirty);
+           });
   }
   void fill(Rect r, Ink color) override {
     SolidBrush brush(native(color));
@@ -182,18 +201,69 @@ struct WindowsCanvas : Canvas {
       g.DrawEllipse(&ring, x + 5, y + 5, 62.f, 62.f);
   }
 };
+// Keep the stationary board intact. Compose the damaged area in memory so
+// the window never receives an intermediate frame with the piece missing.
+Gdiplus::Bitmap *compose(const Gdiplus::Rect &area) {
+  if (ui.frame.lifted == Piece::Empty)
+    return ui.buffer.get();
+  if (!ui.composite)
+    ui.composite = std::make_unique<Gdiplus::Bitmap>(
+        ui.buffer->GetWidth(), ui.buffer->GetHeight(), PixelFormat32bppPARGB);
+
+  // Rasterize once per drag at the current window scale. Integer translations
+  // keep the artwork identical as it crosses fractional square boundaries.
+  int side = std::max(1, int(std::round(cell * ui.scale)));
+  if (!ui.dragSprite) {
+    ui.dragSprite =
+        std::make_unique<Gdiplus::Bitmap>(side, side, PixelFormat32bppPARGB);
+    Graphics sprite(ui.dragSprite.get());
+    sprite.Clear(Gdiplus::Color(0, 0, 0, 0));
+    sprite.ScaleTransform(float(side) / cell, float(side) / cell);
+    sprite.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    sprite.SetInterpolationMode(Gdiplus::InterpolationModeBilinear);
+    sprite.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+    WindowsCanvas canvas(sprite);
+    canvas.piece(ui.frame.lifted, {0, 0, cell, cell}, ui.style);
+  }
+  Graphics g(ui.composite.get());
+  g.SetClip(area);
+  g.SetCompositingMode(Gdiplus::CompositingModeSourceCopy);
+  g.DrawImage(ui.buffer.get(), area, area.X, area.Y, area.Width, area.Height,
+              Gdiplus::UnitPixel);
+  g.SetCompositingMode(Gdiplus::CompositingModeSourceOver);
+  int x = int(std::round(ui.left + ui.frame.floating.X * ui.scale));
+  int y = int(std::round(ui.top + ui.frame.floating.Y * ui.scale));
+  g.DrawImage(ui.dragSprite.get(), Gdiplus::Rect(x, y, side, side), 0, 0, side,
+              side, Gdiplus::UnitPixel);
+  return ui.composite.get();
+}
+
 void paint(HWND hwnd) {
   PAINTSTRUCT ps;
   HDC dc = BeginPaint(hwnd, &ps);
   RECT r;
   GetClientRect(hwnd, &r);
   if (r.right && r.bottom) {
-    if (!ui.buffer)
+    bool full = !ui.buffer;
+    if (full)
       ui.buffer = std::make_unique<Gdiplus::Bitmap>(r.right, r.bottom,
                                                     PixelFormat32bppPARGB);
-    {
+    if (full || !ui.pending.empty()) {
       Graphics g(ui.buffer.get());
-      g.Clear(native(night));
+      if (full) {
+        ui.pending.clear();
+        g.Clear(native(night));
+      } else {
+        Gdiplus::Region dirty;
+        dirty.MakeEmpty();
+        for (auto a : ui.pending)
+          dirty.Union(
+              Gdiplus::Rect(a.left, a.top, a.right - a.left, a.bottom - a.top));
+        g.SetClip(&dirty);
+        SolidBrush background(native(night));
+        g.FillRectangle(&background, 0, 0, int(r.right), int(r.bottom));
+      }
+
       g.TranslateTransform(ui.left, ui.top);
       g.ScaleTransform(ui.scale, ui.scale);
       g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
@@ -201,11 +271,16 @@ void paint(HWND hwnd) {
       g.SetInterpolationMode(Gdiplus::InterpolationModeBilinear);
       g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
       WindowsCanvas canvas(g);
-      board(canvas, ui);
+      board(canvas, ui, ui.frame);
       sidebar(canvas, ui);
+      ui.pending.clear();
     }
     Graphics screen(dc);
-    screen.DrawImage(ui.buffer.get(), 0, 0, r.right, r.bottom);
+    const auto &a = ps.rcPaint;
+    Gdiplus::Rect area(a.left, a.top, a.right - a.left, a.bottom - a.top);
+    if (!area.IsEmptyArea())
+      screen.DrawImage(compose(area), area, area.X, area.Y, area.Width,
+                       area.Height, Gdiplus::UnitPixel);
   }
   EndPaint(hwnd, &ps);
 }
@@ -234,64 +309,63 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
   case WM_PAINT:
     paint(hwnd);
     return 0;
+  case WM_ERASEBKGND:
+    return 1; // The backing bitmap covers every invalidated pixel.
   case WM_MOUSEMOVE:
     if (ui.motion(cursor())) {
-      if (ui.sliding)
-        ui.syncSound();
-      InvalidateRect(hwnd, nullptr, FALSE);
+      ui.refresh(hwnd);
     }
     return 0;
   case WM_CAPTURECHANGED:
   case WM_CANCELMODE:
     ui.gesture.reset();
-    ui.sliding = false;
     if (GetCapture() == hwnd)
       ReleaseCapture();
-    InvalidateRect(hwnd, nullptr, FALSE);
+    ui.refresh(hwnd);
     return 0;
   case WM_RBUTTONDOWN:
   case WM_LBUTTONDOWN:
   case WM_RBUTTONUP:
   case WM_LBUTTONUP: {
+    if (msg == WM_LBUTTONUP && !ui.gesture)
+      return 0;
+    bool wasPlaying = ui.playing;
     auto previous = ui.style;
     if (!ui.playing)
       ui.version = int(SendMessage(ui.combo, CB_GETCURSEL, 0, 0));
     if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN) {
       ui.press(cursor(), msg == WM_RBUTTONDOWN);
-      if (ui.gesture || ui.sliding)
+      if (ui.gesture)
         SetCapture(hwnd);
     } else {
       ui.release(cursor(), msg == WM_RBUTTONUP);
-      if (!ui.gesture && !ui.sliding && GetCapture() == hwnd)
+      if (!ui.gesture && GetCapture() == hwnd)
         ReleaseCapture();
     }
-    ui.syncSound();
     if (previous != ui.style) {
       DWORD classic = ui.style == Style::Classic;
       RegSetKeyValueW(HKEY_CURRENT_USER, preferences, L"ClassicPieces",
                       REG_DWORD, &classic, sizeof(classic));
     }
-    ShowWindow(ui.combo, ui.playing ? SW_HIDE : SW_SHOW);
+    if (wasPlaying != ui.playing)
+      ShowWindow(ui.combo, ui.playing ? SW_HIDE : SW_SHOW);
     if (ui.reply.valid())
       SetTimer(hwnd, 1, 50, nullptr);
     else
       KillTimer(hwnd, 1);
-    InvalidateRect(hwnd, nullptr, FALSE);
+    ui.refresh(hwnd);
     return 0;
   }
   case WM_TIMER:
     if (ui.poll()) {
-      ui.syncSound();
-      if (!ui.sliding && GetCapture() == hwnd)
+      if (GetCapture() == hwnd)
         ReleaseCapture();
       KillTimer(hwnd, 1);
-      InvalidateRect(hwnd, nullptr, FALSE);
+      ui.refresh(hwnd);
     }
     return 0;
   case WM_DESTROY:
     ui.stopSearch();
-    RegSetKeyValueW(HKEY_CURRENT_USER, preferences, L"Volume", REG_DWORD,
-                    &ui.volume, sizeof(ui.volume));
     if (ui.font)
       DeleteObject(ui.font);
     PostQuitMessage(0);
@@ -308,11 +382,6 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
   if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok)
     return 1;
   ui.loadPieces(instance);
-  const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
-  if (com) {
-    ui.sound = std::make_unique<BrilliantSound>();
-    ui.sound->init(resourceStream(instance, 103).Get());
-  }
   WNDCLASSW wc{};
   wc.style = CS_HREDRAW | CS_VREDRAW;
   wc.lpfnWndProc = procedure;
@@ -332,8 +401,17 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
     ShowWindow(hwnd, show);
     MSG msg;
     while (GetMessage(&msg, nullptr, 0, 0) > 0) {
+      if (msg.message == WM_KEYDOWN && ui.playing &&
+          (msg.wParam == VK_LEFT || msg.wParam == VK_RIGHT)) {
+        if (ui.seek(ui.ply() + (msg.wParam == VK_LEFT ? -1 : 1))) {
+          if (GetCapture() == hwnd)
+            ReleaseCapture();
+          ui.refresh(hwnd);
+        }
+        continue;
+      }
       if (msg.message == WM_CHAR && ui.timeKey(int(msg.wParam))) {
-        InvalidateRect(hwnd, nullptr, FALSE);
+        ui.refresh(hwnd);
         continue;
       }
       TranslateMessage(&msg);
@@ -341,11 +419,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
     }
   }
   ui.sheet.reset();
-  ui.icon.reset();
+  ui.dragSprite.reset();
+  ui.composite.reset();
   ui.buffer.reset();
-  ui.sound.reset();
-  if (com)
-    CoUninitialize();
   Gdiplus::GdiplusShutdown(token);
   return hwnd ? 0 : 1;
 }
