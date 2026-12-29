@@ -165,14 +165,13 @@ static void testLevelsAndOpenings() {
           "Easy skips book continuations");
   }
 
-  // Use one window across games, including both engines and both colors.
+  // Use one window across games, including both colors.
   for (std::string first : {"", "e2e4", "d2d4", "c2c4", "g1f3", "g2g3"}) {
     std::vector<Move> seen;
     std::optional<Move> last;
     for (int i = 0; i < 15; ++i) {
       if (i % 5 == 0)
         seen.clear();
-      ui.version = i % 2;
       ui.choice = first.empty() ? SideChoice::Black : SideChoice::White;
       ui.click(desktop::action.X + 1, desktop::action.Y + 1);
       if (!first.empty()) {
@@ -254,16 +253,20 @@ int main() {
     Game game;
     if (player == Color::White)
       CHECK(game.play({12, 28}), "e2-e4");
+    v2::Engine bot(2);
     Difficulty exact{L"Test", 2, {0, 0}};
-    auto move =
-        engines[0].play(game.snapshot(), nullptr, exact, std::nullopt, nullptr);
-    CHECK(move == search::findBestMove(game.board, game.turn, 2),
-          "Easy uses depth two");
-    CHECK(engines[0].play(game.snapshot(), nullptr, exact,
-                          std::chrono::seconds(5), nullptr) == move,
+    auto result =
+        bot.think(game.snapshot(), desktopOptions(exact, std::nullopt));
+    auto move = result.move;
+    CHECK(result.depth == 2, "Easy uses depth two");
+    auto timed = bot.think(game.snapshot(),
+                           desktopOptions(exact, std::chrono::seconds(5)));
+    CHECK(timed.depth == 2 && timed.move == move,
           "Timed search stops at the selected depth");
-    CHECK(search::timedMove(game.board, game.turn, 10,
-                            std::chrono::milliseconds(0)) == game.legal.front(),
+    auto fallback = bot.think(game.snapshot(),
+                              desktopOptions(exact, std::chrono::seconds(0)));
+    CHECK(fallback.move && std::find(game.legal.begin(), game.legal.end(),
+                                     *fallback.move) != game.legal.end(),
           "An immediate timeout still returns a legal move");
     CHECK(move && game.play(*move), "Engine plays a legal move");
     CHECK(game.turn == player, "Player moves next");
@@ -271,11 +274,13 @@ int main() {
 
   Game fresh;
   v2::Engine newEngine(2);
-  CHECK(ui.version == 1, "v2 is the default");
-  auto reply = engines[1].play(fresh.snapshot(), &newEngine, levels[2],
-                               std::chrono::seconds(1), nullptr);
+  auto reply = newEngine
+                   .think(fresh.snapshot(),
+                          desktopOptions(levels[2], std::chrono::seconds(1)))
+                   .move;
   CHECK(reply && fresh.play(*reply), "v2 book returns a legal move");
-  CHECK(fresh.snapshot().prior.size() <= 1, "history starts at last irreversible move");
+  CHECK(fresh.snapshot().prior.size() <= 1,
+        "history starts at last irreversible move");
 
   Game captures;
   CHECK(captures.play({12, 28}) && captures.play({51, 35}) &&

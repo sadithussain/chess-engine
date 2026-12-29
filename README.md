@@ -1,6 +1,6 @@
 # StockSadit
 
-Play chess against StockSadit v2 or the previous v1 engine on Windows or macOS. Both desktop apps use the same C++ move generator, evaluation, search and game controls.
+Play chess against StockSadit v2 on Windows or macOS. Both desktop apps use the same C++ move generator, evaluation, search and game controls.
 
 [Download the latest release](https://github.com/sadithussain/chess-engine/releases/latest). On Windows, run **StockSadit.exe**. For macOS, build from source using the steps below.
 
@@ -60,14 +60,11 @@ You can also double-click **StockSadit.exe** in the **build** folder. Close the 
 
 ## How to play
 
-1. Keep **StockSadit v2** selected or choose **StockSadit v1** for the previous search and evaluation.
-2. Pick a difficulty and a time limit per engine move. Choose **White**, **Black** or **Random** and click **Start game**. Random picks White on even Unix seconds and Black on odd seconds.
-3. Your pieces appear at the bottom. White moves first, so the engine opens when you play Black.
-4. Drag a piece with the left mouse button and release on a legal destination, or click the piece and then its destination. Dropping on an illegal square or outside the board cancels the move. To castle, move the king two squares. For promotion, click the piece you want.
-5. To retry your last move, select **Takeback** in live play. **Yes, undo** removes your last move and any bot reply, or cancels a pending reply. **Cancel** keeps the game. If you play Black, the bot’s first move stays on the board.
-6. Click **New game** to return to setup and discard the current game.
-
-**Move sounds** play for either side. A knight, bishop, rook or queen landing on a square attacked by the opponent triggers that piece’s clip, even when defended. Promotions use the new piece. Check, including checkmate, triggers the check clip. Both clips can play together without blocking the next move. Review and takeback are silent. The five MP3s are packaged with the app.
+1. Pick a difficulty and a time limit per engine move. Choose **White**, **Black** or **Random** and click **Start game**. Random picks White on even Unix seconds and Black on odd seconds.
+2. Your pieces appear at the bottom. White moves first, so the engine opens when you play Black.
+3. Drag a piece with the left mouse button and release on a legal destination, or click the piece and then its destination. Dropping on an illegal square or outside the board cancels the move. To castle, move the king two squares. For promotion, click the piece you want.
+4. To retry your last move, select **Takeback** in live play. **Yes, undo** removes your last move and any bot reply, or cancels a pending reply. **Cancel** keeps the game. If you play Black, the bot’s first move stays on the board.
+5. Click **New game** to return to setup and discard the current game.
 
 **Draw on the board** by dragging with the right mouse button. Draw the same arrow again to remove it. Knight moves get an L-shaped arrow. Right-click a square to toggle a red highlight. A left click on the board or a move by either side clears the annotations.
 
@@ -87,7 +84,7 @@ Both builds bundle the [Little Chess](https://gexclash.itch.io/little-chess) spr
 
 Click or type **1–5** to set the maximum number of seconds StockSadit can spend on each move. The default is **3 seconds**. Click **Unlimited** or press **U** to remove the timer. Your own moves are untimed.
 
-Both desktop engines use the settings below. One ply means one move by one side. On Easy the engine considers its move and your reply. Tactical exchanges and checks can extend beyond the normal limit. A timer can stop the search sooner. Click **New game** to interrupt a long search.
+The desktop engine uses the settings below. One ply means one move by one side. On Easy the engine considers its move and your reply. Tactical exchanges and checks can extend beyond the normal limit. A timer can stop the search sooner. Click **New game** to interrupt a long search.
 
 | Difficulty | Timed depth (plies) | Unlimited depth | Weaker move chance | Maximum loss (pawns) |
 | --- | ---: | ---: | ---: | ---: |
@@ -100,11 +97,11 @@ Both desktop engines use the settings below. One ply means one move by one side.
 
 The bot rolls once per searched turn. When selected, it chooses among strictly lower-scoring alternatives within the limit at the last completed depth. It keeps the best move if no alternative qualifies or a mate score is involved. The limit is based on the engine’s estimate at that depth. Book moves and forced replies bypass this selection. UCI and match tools play without deliberate mistakes. Zafir restores the original timed ceiling. Unlimited preserves the original ten-ply cap.
 
-In the desktop app, both engines shuffle five first moves as White (e4, d4, c4, Nf3 and g3). As Black, the bot has five replies for each of those starts. Each set is tracked separately across games in the same window. Each choice appears once per shuffle and the next shuffle avoids an immediate repeat. Unusual first moves go straight to search.
+In the desktop app, StockSadit shuffles five first moves as White (e4, d4, c4, Nf3 and g3). As Black, the bot has five replies for each of those starts. Each set is tracked separately across games in the same window. Each choice appears once per shuffle and the next shuffle avoids an immediate repeat. Unusual first moves go straight to search.
 
 V2 on Easy leaves the opening book after the first bot move. On Medium and above, v2 can follow a short book line while the position matches. Outside the book it immediately plays sole legal replies and mates in one. It can finish early when a candidate stays ahead over three depths and its score stays stable. It compares the lead to alternatives, elapsed time and the cost of the next iteration. At timeout it plays the last completed result or a legal fallback.
 
-V2 uses a 64 MiB in-memory position table per game. New game clears it. Hard, Rayyan, Abid and Zafir use up to four search workers, depending on available CPU threads. Easier levels use one worker. V1 uses a fresh 65,536-entry table per move.
+V2 uses a 64 MiB in-memory position table per game. New game clears it. Hard, Rayyan, Abid and Zafir use up to four search workers, depending on available CPU threads. Easier levels use one worker.
 
 ## Optional local engine tools
 

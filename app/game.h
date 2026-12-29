@@ -1,7 +1,6 @@
 #pragma once
 #include "../namespaces/choice.h"
 #include "../namespaces/movegen.h"
-#include "../namespaces/search.h"
 #include "../namespaces/v2.h"
 #include <algorithm>
 #include <array>
@@ -94,29 +93,6 @@ inline v2::Options desktopOptions(Difficulty level,
         std::clamp(int(std::thread::hardware_concurrency()) / 2, 1, 4);
   return options;
 }
-
-struct Engine {
-  const wchar_t *name;
-  std::optional<Move> (*play)(const v2::Position &, v2::Engine *, Difficulty,
-                              std::optional<std::chrono::seconds>,
-                              const std::atomic_bool *);
-};
-
-inline constexpr Engine engines[] = {
-    {L"StockSadit v1",
-     [](const v2::Position &p, v2::Engine *, Difficulty level,
-        std::optional<std::chrono::seconds> budget,
-        const std::atomic_bool *cancel) {
-       return search::timedMove(p.board, p.side,
-                                level.depth(budget.has_value()), budget, cancel,
-                                level.mistakes.sample());
-     }},
-    {L"StockSadit v2",
-     [](const v2::Position &p, v2::Engine *engine, Difficulty level,
-        std::optional<std::chrono::seconds> budget,
-        const std::atomic_bool *cancel) {
-       return engine->think(p, desktopOptions(level, budget), cancel).move;
-     }}};
 
 struct Position {
   Board board = Board::startingPosition();

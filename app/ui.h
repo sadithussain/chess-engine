@@ -1,9 +1,7 @@
 #pragma once
-#include "../namespaces/eval.h"
 #include "game.h"
 #include <cmath>
 #include <future>
-#include <functional>
 #include <tuple>
 
 namespace desktop {
@@ -29,15 +27,15 @@ const Rect newGameButton(656, 520, 130, 52), takebackButton(794, 520, 130, 52);
 inline Rect navigation(int i) { return {656.f + 68 * i, 464, 64, 36}; }
 inline Rect difficultyTile(int i) {
   if (i < 3)
-    return {656.f + 92 * i, 196, 84, 32};
-  return {656.f + 92 * (i - 3), 234, 84, 32};
+    return {656.f + 92 * i, 132, 84, 42};
+  return {656.f + 92 * (i - 3), 182, 84, 42};
 }
 inline Rect timeTile(int seconds) {
   if (!seconds)
-    return {836, 298, 88, 36};
-  return {656.f + 36 * (seconds - 1), 298, 32, 36};
+    return {836, 268, 88, 42};
+  return {656.f + 36 * (seconds - 1), 268, 32, 42};
 }
-inline Rect tile(int i) { return {656.f + 92 * i, 366, 84, 62}; }
+inline Rect tile(int i) { return {656.f + 92 * i, 354, 84, 62}; }
 enum class Style { LittleChess, Classic };
 inline Rect styleTile(Style style) {
   return {style == Style::LittleChess ? 656.f : 794.f, 458, 130, 48};
@@ -96,8 +94,6 @@ inline std::vector<Point> arrowShape(Arrow arrow, Color bottom) {
   outline.push_back(a - start * 6);
   return outline;
 }
-
-enum class Sound { Knight, Bishop, Rook, Queen, Check };
 
 struct Window {
   struct Gesture {
@@ -249,7 +245,7 @@ struct Window {
   Style style = Style::LittleChess;
   Color player = Color::White;
   bool playing = false;
-  int selected = -1, version = 1, difficulty = 0;
+  int selected = -1, difficulty = 0;
   std::optional<std::chrono::seconds> budget = std::chrono::seconds(3);
   std::vector<Move> promotions;
   std::atomic_bool cancel{false};
@@ -280,23 +276,6 @@ struct Window {
     return true;
   }
 
-  std::function<void(Sound)> playSound;
-
-  // Only committed live moves produce sound. Use the post-move occupancy,
-  // including captures, newly opened lines and the actual promotion piece.
-  void commitMove(Move move) {
-    if (!game.play(move) || !playSound)
-      return;
-    const int type = typeIndex(game.board.pieceAt(move.to));
-    constexpr Sound sounds[] = {Sound::Knight, Sound::Bishop, Sound::Rook,
-                                Sound::Queen};
-    if (type >= 1 && type <= 4 &&
-        game.board.isSquareAttacked(move.to, game.turn))
-      playSound(sounds[type - 1]);
-    if (game.board.inCheck(game.turn))
-      playSound(Sound::Check);
-  }
-
   bool poll() {
     if (review || !reply.valid() ||
         reply.wait_for(std::chrono::milliseconds(0)) !=
@@ -306,7 +285,7 @@ struct Window {
     if (move) {
       clearMarks();
       gesture.reset();
-      commitMove(*move);
+      game.play(*move);
     }
     return true;
   }
@@ -326,11 +305,13 @@ struct Window {
         ready.set_value(first);
         return;
       }
-      if (version == 1 && !engine)
+      if (!engine)
         engine.emplace();
-      reply = std::async(std::launch::async, engines[version].play,
-                         std::move(position), engine ? &*engine : nullptr,
-                         levels[difficulty], budget, &cancel);
+      reply = std::async(std::launch::async, [this, p = std::move(position),
+                                              level = levels[difficulty],
+                                              time = budget] {
+        return engine->think(p, desktopOptions(level, time), &cancel).move;
+      });
     }
   }
 
@@ -394,7 +375,7 @@ struct Window {
     if (!promotions.empty()) {
       for (int i = 0; i < int(promotions.size()); i++) {
         if (promotion(i).Contains(x, y)) {
-          commitMove(promotions[i]);
+          game.play(promotions[i]);
           advance();
           return;
         }
@@ -414,7 +395,7 @@ struct Window {
       if (m.promotion != Piece::Empty)
         promotions.push_back(m);
       else {
-        commitMove(m);
+        game.play(m);
         advance();
         return true;
       }
@@ -456,7 +437,7 @@ struct Frame {
     floating = {std::clamp(p.x - cell / 2, 32.f, 608.f - cell),
                 std::clamp(p.y - cell / 2, 32.f, 608.f - cell), cell, cell};
   }
-  std::tuple<bool, SideChoice, int, int, std::optional<std::chrono::seconds>,
+  std::tuple<bool, SideChoice, int, std::optional<std::chrono::seconds>,
              int, size_t, bool, bool, bool>
       sidebarState;
 
@@ -465,7 +446,7 @@ struct Frame {
                : ui.choice == SideChoice::Black ? Color::Black
                                                 : Color::White),
         style(ui.style), promotion(!ui.promotions.empty()), arrows(ui.arrows),
-        sidebarState(ui.playing, ui.choice, ui.version, ui.difficulty,
+        sidebarState(ui.playing, ui.choice, ui.difficulty,
                      ui.budget, ui.ply(), ui.game.history.size(),
                      ui.reply.valid(), ui.confirming, ui.canTakeBack()) {
     const auto &pos = ui.position();
@@ -610,19 +591,18 @@ inline void sidebar(Canvas &g, const Window &ui) {
   g.fill({624, 32, 332, 576}, panel);
   g.label(L"StockSadit", {652, 36.f, 280, 54}, 34, paper, true);
   if (!ui.playing) {
-    g.label(L"ENGINE VERSION", {654, 88, 268, 32}, 15, mint, true);
-    g.label(L"DIFFICULTY", {654, 162, 160, 32}, 15, mint, true);
+    g.label(L"DIFFICULTY", {654, 98, 160, 32}, 15, mint, true);
     g.label(
         std::to_wstring(levels[ui.difficulty].depth(ui.budget.has_value())) +
             L" ply",
-        {846, 162, 78, 32}, 14, muted, true, true);
+        {846, 98, 78, 32}, 14, muted, true, true);
     for (int i = 0; i < int(std::size(levels)); ++i) {
       bool active = ui.difficulty == i;
       g.fill(difficultyTile(i), active ? mint : slate);
       g.label(levels[i].name, difficultyTile(i), 16, active ? night : paper,
               true, true);
     }
-    g.label(L"MAX SECONDS PER MOVE", {654, 267, 268, 30}, 15, mint, true);
+    g.label(L"MAX SECONDS PER MOVE", {654, 236, 268, 30}, 15, mint, true);
     for (int seconds = 0; seconds <= 5; ++seconds) {
       bool active = ui.budget ? ui.budget->count() == seconds : !seconds;
       auto r = timeTile(seconds);
@@ -630,7 +610,7 @@ inline void sidebar(Canvas &g, const Window &ui) {
       g.label(seconds ? std::to_wstring(seconds) : L"Unlimited", r, 15,
               active ? night : paper, true, true);
     }
-    g.label(L"PLAY AS", {654, 335, 268, 30}, 15, mint, true);
+    g.label(L"PLAY AS", {654, 322, 268, 30}, 15, mint, true);
     const wchar_t *names[] = {L"White", L"Black", L"Random"};
     for (int i = 0; i < 3; i++) {
       auto r = tile(i);
@@ -645,7 +625,7 @@ inline void sidebar(Canvas &g, const Window &ui) {
       g.label(names[i], {r.X, r.Y + 34, 84, 26}, 16, active ? night : paper,
               true, true);
     }
-    g.label(L"PIECE STYLE", {654, 429, 268, 28}, 15, mint, true);
+    g.label(L"PIECE STYLE", {654, 428, 268, 28}, 15, mint, true);
     for (auto style : {Style::LittleChess, Style::Classic}) {
       auto r = styleTile(style);
       bool active = ui.style == style;
@@ -657,12 +637,9 @@ inline void sidebar(Canvas &g, const Window &ui) {
     }
   } else {
     const auto &game = ui.position();
-    int score = game.result.empty()
-                    ? (ui.version == 1
-                           ? v2::evaluate(game.board, game.turn) *
-                                 (game.turn == Color::White ? 1 : -1)
-                           : eval::evaluatePosition(game.board, Color::White))
-                    : 0;
+    int score = game.result.empty() ? v2::evaluate(game.board, game.turn) *
+                                          (game.turn == Color::White ? 1 : -1)
+                                    : 0;
     bool mate = !game.result.empty() && ui.game.legal.empty() &&
                 game.board.inCheck(game.turn);
     float white = mate ? (game.turn == Color::Black ? 1.f : 0.f)
@@ -676,7 +653,7 @@ inline void sidebar(Canvas &g, const Window &ui) {
     g.label(mate ? L"Mate" : value, {866, 80, 62, 32}, 15, paper, true, true);
 
     std::wstring side = ui.player == Color::White ? L"White" : L"Black";
-    g.label(std::wstring(engines[ui.version].name) + L"  /  " +
+    g.label(std::wstring(L"StockSadit v2") + L"  /  " +
                 levels[ui.difficulty].name,
             {654, 110, 292, 22}, 14, muted);
     auto time = ui.budget ? std::to_wstring(ui.budget->count()) + L" s per move"

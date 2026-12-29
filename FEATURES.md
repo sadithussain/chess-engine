@@ -1,22 +1,21 @@
 # StockSadit feature checklist
 
-Checked items are implemented locally. Open boxes are future work or require validation. V2 is the default desktop engine. V1 keeps its previous search and scoring for comparison. Nothing here implies a published release or a measured rating.
+Checked items are implemented locally. Open boxes are future work or require validation. The desktop app uses v2. The command-line tools retain v1 for comparison. Nothing here implies a published release or a measured rating.
 
 ## Desktop UI
 
 - [x] Windows desktop app with embedded artwork and a macOS Cocoa frontend
-- [x] V1 and v2 selector, Easy / Medium / Hard / Rayyan / Abid / Zafir, 1–5 seconds or Unlimited
+- [x] Easy / Medium / Hard / Rayyan / Abid / Zafir, 1–5 seconds or Unlimited
 - [x] Play White, Black or Random with the board facing the player
 - [x] Little Chess and Classic piece styles, preview and saved preference
 - [x] Click or drag to move, legal destinations and capture markers, cancel invalid drops
 - [x] Castling, en passant and promotion picker including underpromotion
 - [x] Right-click highlights, straight arrows and bent knight arrows
 - [x] Confirmed takeback of the last human move and bot reply, including pending replies
-- [x] Nonblocking knight, bishop, rook and queen clips on attacked destinations and separate check audio
 - [x] Capture display, turn, thinking, check and game-end status
 - [x] Move list, click-to-review, first/back/next/live controls and keyboard navigation
 - [x] Position review holds pending replies until live play resumes
-- [x] Evaluation bar follows the selected position and engine, with draw and mate handling
+- [x] Evaluation bar follows the selected position, with draw and mate handling
 - [x] Background thinking, interruptible new game and selective board repainting
 - [ ] Desktop controls for hash size, thread count and opening book
 - [ ] Import/export games, paste a position, analysis mode and principal variation display in the GUI
@@ -105,7 +104,7 @@ Checked items are implemented locally. Open boxes are future work or require val
 - [x] Immediate forced replies, mate-in-one exits and stopping on a found mate
 - [x] Hard deadline, soft target, score volatility, best-move stability and challenger margin
 - [x] Next iteration cost estimate, faster stable captures, last completed result and legal timeout fallback
-- [x] Both desktop engines use 2, 4, 6, 8, 10 and 64 plies respectively. Zafir uses 10 with Unlimited
+- [x] The desktop engine uses 2, 4, 6, 8, 10 and 64 plies respectively. Zafir uses 10 with Unlimited
 - [x] Bounded weaker-move selection on Easy through Rayyan, with no artificial errors on Abid or Zafir
 - [x] Shuffled five-move sets for White and for Black after e4, d4, c4, Nf3 or g3, retained across games in one window
 - [ ] Polyglot import, larger licensed repertoire, configurable book depth and opening names

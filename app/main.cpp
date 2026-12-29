@@ -11,7 +11,6 @@
 #include <memory>
 #include <shlwapi.h>
 #include <wrl/client.h>
-#include "audio_windows.h"
 
 namespace {
 using Gdiplus::Graphics;
@@ -93,8 +92,6 @@ struct WindowsUI : Window {
     sheet = cachedImage(instance, 101, 6 * spritePixels, 2 * spritePixels);
   }
 
-  HWND combo{};
-  HFONT font{};
   float scale = 1, left = 0, top = 0;
 
   void layout(int w, int h) {
@@ -104,17 +101,7 @@ struct WindowsUI : Window {
     scale = std::min(w / float(width), h / float(height));
     left = (w - width * scale) / 2;
     top = (h - height * scale) / 2;
-    auto next =
-        CreateFontW(-int(19 * scale), 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE,
-                    DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    SendMessage(combo, WM_SETFONT, WPARAM(next), TRUE);
-    if (font)
-      DeleteObject(font);
-    font = next;
-    MoveWindow(combo, int(left + 656 * scale), int(top + 123 * scale),
-               int(268 * scale), int(180 * scale), TRUE);
   }
-
 } ui;
 
 struct WindowsCanvas : Canvas {
@@ -292,17 +279,6 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
             (GET_Y_LPARAM(l) - ui.top) / ui.scale};
   };
   switch (msg) {
-  case WM_CREATE:
-    ui.combo = CreateWindowW(
-        L"COMBOBOX", nullptr,
-        WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL, 0, 0, 0, 0, hwnd,
-        nullptr, GetModuleHandle(nullptr), nullptr);
-    if (!ui.combo)
-      return -1;
-    for (auto &engine : engines)
-      SendMessage(ui.combo, CB_ADDSTRING, 0, LPARAM(engine.name));
-    SendMessage(ui.combo, CB_SETCURSEL, ui.version, 0);
-    return 0;
   case WM_SIZE:
     if (w != SIZE_MINIMIZED)
       ui.layout(LOWORD(l), HIWORD(l));
@@ -330,10 +306,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
   case WM_LBUTTONUP: {
     if (msg == WM_LBUTTONUP && !ui.gesture)
       return 0;
-    bool wasPlaying = ui.playing;
     auto previous = ui.style;
-    if (!ui.playing)
-      ui.version = int(SendMessage(ui.combo, CB_GETCURSEL, 0, 0));
     if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN) {
       ui.press(cursor(), msg == WM_RBUTTONDOWN);
       if (ui.gesture)
@@ -348,8 +321,6 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
       RegSetKeyValueW(HKEY_CURRENT_USER, preferences, L"ClassicPieces",
                       REG_DWORD, &classic, sizeof(classic));
     }
-    if (wasPlaying != ui.playing)
-      ShowWindow(ui.combo, ui.playing ? SW_HIDE : SW_SHOW);
     if (ui.reply.valid())
       SetTimer(hwnd, 1, 50, nullptr);
     else
@@ -367,8 +338,6 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     return 0;
   case WM_DESTROY:
     ui.stopSearch();
-    if (ui.font)
-      DeleteObject(ui.font);
     PostQuitMessage(0);
     return 0;
   }
@@ -383,8 +352,6 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
   if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok)
     return 1;
   ui.loadPieces(instance);
-  audio::Player sounds([instance](int id) { return resourceStream(instance, id); });
-  ui.playSound = [&](Sound sound) { sounds.play(sound); };
   WNDCLASSW wc{};
   wc.style = CS_HREDRAW | CS_VREDRAW;
   wc.lpfnWndProc = procedure;
@@ -397,7 +364,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
   int w = std::min(width + 16, int(work.right - work.left));
   int h = std::min(height + 40, int(work.bottom - work.top));
   HWND hwnd = CreateWindowW(
-      wc.lpszClassName, L"StockSadit", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+      wc.lpszClassName, L"StockSadit", WS_OVERLAPPEDWINDOW,
       (work.left + work.right - w) / 2, (work.top + work.bottom - h) / 2, w, h,
       nullptr, nullptr, instance, nullptr);
   if (hwnd) {
@@ -421,7 +388,6 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
       DispatchMessage(&msg);
     }
   }
-  ui.playSound = {};
   ui.sheet.reset();
   ui.dragSprite.reset();
   ui.composite.reset();
