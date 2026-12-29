@@ -99,7 +99,7 @@ On macOS and Linux, run `make test` with a C++23 compiler. The Windows frontend 
 1. Push the code to `main`. In **Actions**, choose **Build StockSadit** and click **Run workflow** on `main`. This manual workflow runs the tests and builds both apps without publishing a release.
 2. Open the completed run and download **Windows** and **macOS** under **Artifacts**. Extract each outer archive once to get `StockSadit.exe` and `StockSadit-macOS.zip`.
 3. Test the apps before publishing. Check that the game starts on both sides and that captures appear and clear after **New game**.
-4. Under **Releases**, draft a release using a new tag on the same commit you built. Attach both files and select **Set as latest release** before publishing. Keep older tags and their downloads intact.
+4. To publish from the tested commit, follow the tag instructions below.
 
 ## Publishing a release
 
