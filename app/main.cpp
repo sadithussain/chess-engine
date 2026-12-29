@@ -11,6 +11,7 @@
 #include <memory>
 #include <shlwapi.h>
 #include <wrl/client.h>
+#include "audio_windows.h"
 
 namespace {
 using Gdiplus::Graphics;
@@ -352,6 +353,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
   if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok)
     return 1;
   ui.loadPieces(instance);
+  audio::Player check(resourceStream(instance, 205).Get());
+  ui.onCheck = [&] { check.play(); };
   WNDCLASSW wc{};
   wc.style = CS_HREDRAW | CS_VREDRAW;
   wc.lpfnWndProc = procedure;
@@ -388,6 +391,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
       DispatchMessage(&msg);
     }
   }
+  ui.onCheck = {};
   ui.sheet.reset();
   ui.dragSprite.reset();
   ui.composite.reset();

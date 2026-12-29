@@ -2,6 +2,7 @@
 #include "game.h"
 #include <cmath>
 #include <future>
+#include <functional>
 #include <tuple>
 
 namespace desktop {
@@ -276,6 +277,14 @@ struct Window {
     return true;
   }
 
+  std::function<void()> onCheck;
+
+  // Only live moves can trigger audio. Review and takeback replay silently.
+  void commitMove(Move move) {
+    if (game.play(move) && onCheck && game.board.inCheck(game.turn))
+      onCheck();
+  }
+
   bool poll() {
     if (review || !reply.valid() ||
         reply.wait_for(std::chrono::milliseconds(0)) !=
@@ -285,7 +294,7 @@ struct Window {
     if (move) {
       clearMarks();
       gesture.reset();
-      game.play(*move);
+      commitMove(*move);
     }
     return true;
   }
@@ -375,7 +384,7 @@ struct Window {
     if (!promotions.empty()) {
       for (int i = 0; i < int(promotions.size()); i++) {
         if (promotion(i).Contains(x, y)) {
-          game.play(promotions[i]);
+          commitMove(promotions[i]);
           advance();
           return;
         }
@@ -395,7 +404,7 @@ struct Window {
       if (m.promotion != Piece::Empty)
         promotions.push_back(m);
       else {
-        game.play(m);
+        commitMove(m);
         advance();
         return true;
       }

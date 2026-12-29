@@ -66,6 +66,8 @@ You can also double-click **StockSadit.exe** in the **build** folder. Close the 
 4. To retry your last move, select **Takeback** in live play. **Yes, undo** removes your last move and any bot reply, or cancels a pending reply. **Cancel** keeps the game. If you play Black, the bot’s first move stays on the board.
 5. Click **New game** to return to setup and discard the current game.
 
+A short sound plays when either side gives check, including checkmate. Other moves, review and takebacks are silent.
+
 **Draw on the board** by dragging with the right mouse button. Draw the same arrow again to remove it. Knight moves get an L-shaped arrow. Right-click a square to toggle a red highlight. A left click on the board or a move by either side clears the annotations.
 
 Each move shows the piece that moved and its starting and ending squares. Click a move to review it, or step through the game with **Back** and **Next** or the left and right arrow keys. **First** shows the starting position. **Live** returns to the latest move. Review is read-only and holds any pending bot reply until you return to live play.

@@ -178,6 +178,15 @@ struct MacCanvas : ui::Canvas {
     sheet = cachedImage(@"LittleChess", 6 * desktop::cell, 2 * desktop::cell);
     if ([[NSUserDefaults standardUserDefaults] boolForKey:@"ClassicPieces"])
       state.style = desktop::Style::Classic;
+    NSURL *url = [NSBundle.mainBundle URLForResource:@"chess-com-check-sound"
+                                      withExtension:@"mp3"];
+    if (url) {
+      NSSound *check = [[NSSound alloc] initWithContentsOfURL:url byReference:NO];
+      state.onCheck = [check] {
+        [check stop];
+        [check play];
+      };
+    }
     rendered.emplace(state);
   }
   return self;

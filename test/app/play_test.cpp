@@ -4,6 +4,37 @@
 using desktop::Window;
 using namespace testsupport;
 
+static void testCheckOnly() {
+  Window ui;
+  ui.playing = true;
+  int sounds = 0;
+  ui.onCheck = [&] { ++sounds; };
+  ui.commitMove({12, 28}); // e4
+  ui.commitMove({51, 35}); // d5
+  ui.commitMove({3, 30}); // Qg4 is attacked by the bishop on c8.
+  CHECK(ui.game.history.size() == 3 && ui.game.board.isSquareAttacked(30, Black) &&
+            sounds == 0, "Attacked queen without check stays silent");
+  ui.game = Game{};
+  ui.commitMove({12, 28});
+  ui.commitMove({51, 35});
+  ui.commitMove({5, 33}); // Bb5+
+  CHECK(sounds == 1, "White gives check");
+  ui.seek(2);
+  ui.seek(3);
+  ui.takeBack();
+  CHECK(sounds == 1, "Review and takeback stay silent");
+
+  ui.game = Game{};
+  ui.commitMove({13, 21});
+  ui.commitMove({52, 36});
+  ui.commitMove({14, 30});
+  std::promise<std::optional<Move>> bot;
+  ui.reply = bot.get_future();
+  bot.set_value(Move{59, 31}); // Qh4#
+  CHECK(ui.poll() && !ui.game.result.empty() && sounds == 2,
+        "Black bot checkmate plays one sound");
+}
+
 static void testCapturePoints() {
   using desktop::capturePoints;
   CHECK(capturePoints({}) == 0, "No captures");
@@ -117,6 +148,7 @@ static void testChoice() {
         "v1 full root selection");
 }
 int main() {
+  testCheckOnly();
   testCapturePoints();
   testTakeback();
   testChoice();
