@@ -26,8 +26,22 @@ int main() {
   withMaterialAdvantage.putPiece(WR, index(Square::A1));
   const int material = eval::evaluateMaterial(withMaterialAdvantage, White);
   CHECK(eval::evaluatePosition(withMaterialAdvantage, White) ==
-            material + knightScore,
-        "position evaluation should combine material and piece placement");
+            material + knightScore + 18,
+        "position evaluation should include the rook on an open file");
+
+  const Board passed = makeBoard({{WK, Square::E1}, {BK, Square::E8},
+                                  {WP, Square::B6}, {BP, Square::H7}});
+  CHECK(eval::evaluatePosition(passed, White) > 50, "advanced passed pawn");
+  CHECK(eval::evaluatePosition(passed, Black) == -eval::evaluatePosition(passed, White),
+        "perspective should flip the entire score");
+  const Board doubled = makeBoard({{WK, Square::E1}, {BK, Square::E8},
+      {WP, Square::A2}, {WP, Square::A3}, {BP, Square::A7}, {BP, Square::B7}});
+  CHECK(eval::evaluatePosition(doubled, White) < 0, "isolated doubled pawns");
+  const Board kings = makeBoard({{WK, Square::D4}, {BK, Square::A8},
+                                 {WP, Square::A2}, {BP, Square::A7}});
+  CHECK(eval::evaluatePosition(kings, White) > 0, "active endgame king");
+  CHECK(eval::evaluatePosition(Board::startingPosition(), White) == 0,
+        "starting position is balanced");
 
   if (failures == 0) {
     std::cout << "All piece-square evaluation tests passed.\n";

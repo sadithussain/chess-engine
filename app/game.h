@@ -72,21 +72,6 @@ class Game : public Position {
     return key;
   }
 
-  bool insufficientMaterial() const {
-    uint64_t bishops = 0, knights = 0;
-    for (auto c : {Color::White, Color::Black}) {
-      if (board.getPawnBitboard(c) || board.getRookBitboard(c) ||
-          board.getQueenBitboard(c))
-        return false;
-      bishops |= board.getBishopBitboard(c);
-      knights |= board.getKnightBitboard(c);
-    }
-    constexpr uint64_t dark = 0xaa55aa55aa55aa55ULL;
-    if (knights)
-      return std::popcount(knights | bishops) == 1;
-    return !(bishops & dark) || !(bishops & ~dark);
-  }
-
   std::map<std::string, int> repetitions;
   int quiet = 0;
 
@@ -120,7 +105,7 @@ public:
       else
         result = turn == Color::White ? L"Black wins by mate"
                                       : L"White wins by mate";
-    } else if (insufficientMaterial())
+    } else if (board.insufficientMaterial())
       result = L"Draw by material";
     else if (quiet >= 100)
       result = L"Draw by 50-move rule";

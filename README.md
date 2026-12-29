@@ -2,6 +2,8 @@
 
 Play chess against StockSadit v1 on Windows or macOS. Both desktop apps use the same C++ move generator, evaluation, search and game controls.
 
+[Download the latest release](https://github.com/sadithussain/chess-engine/releases/latest). On Windows, run **StockSadit.exe**. On macOS, extract **StockSadit-macOS.zip** and open the app. The Mac download is ad hoc signed and is not notarized.
+
 ## Build and play on macOS
 
 Use a Mac running macOS 13 or later with recent Xcode Command Line Tools that support C++23. To install the tools, run `xcode-select --install` in Terminal. From the extracted repository or clone, run
@@ -66,7 +68,7 @@ You can also double-click **StockSadit.exe** in the **build** folder. Close the 
 
 Each move shows the piece that moved and its starting and ending squares. Click a move to review it, or step through the game with **Back** and **Next** or the left and right arrow keys. **First** shows the starting position. **Live** returns to the latest move. Review is read-only and holds any pending bot reply until you return to live play.
 
-The board, captures and evaluation bar follow the selected position. The white portion grows when White is ahead. Positive scores favor White and negative scores favor Black. Scores are in pawns and use the engine's static material and piece-placement evaluation. Draws center the bar and checkmate fills it with the winner's color.
+The board, captures and evaluation bar follow the selected position. The white portion grows when White is ahead. Positive scores favor White and negative scores favor Black. Scores are in pawns and use the engine's static evaluation of material, piece placement, pawn structure, rook files, the bishop pair and king safety or endgame activity. Draws center the bar and checkmate fills it with the winner's color.
 
 Games end on checkmate, stalemate or insufficient material. The app also declares a draw automatically on threefold repetition or after 50 moves by each side without a pawn move or capture.
 
@@ -80,7 +82,9 @@ Both builds bundle the [Little Chess](https://gexclash.itch.io/little-chess) spr
 
 Click or type **1–5** to set the maximum number of seconds StockSadit can spend on each move. The default is **3 seconds**. Click **Unlimited** or press **U** to remove the timer. Your own moves are untimed.
 
-Difficulty sets the maximum number of half-moves the engine looks ahead. Easy searches up to 3, Medium up to 5 and Hard up to 10. The engine can finish early. If time runs out, it uses the best move from the last completed depth.
+Easy searches up to 3 half-moves, Medium up to 5 and Hard up to 10. The engine follows captures, promotions and replies to check for up to 12 additional half-moves to avoid stopping mid-exchange.
+
+The engine plays an only legal move or mate in one immediately and stops after finding a forced mate. With a timer, it can also finish from depth 4 onward if the same move leads for three consecutive depths with score changes of at most 0.35 pawns. It needs a lead of at least 0.70 pawns or at least one fifth of the allotted time spent searching. This is a confidence estimate. A deeper search can still change the choice. At timeout the engine keeps the last completed result, falling back to a legal move if no depth finished.
 
 Unlimited keeps the depth limit. Hard with Unlimited can take a long time. Click **New game** to interrupt the search and return to setup.
 
@@ -96,3 +100,15 @@ On macOS and Linux, run `make test` with a C++23 compiler. The Windows frontend 
 2. Open the completed run and download **Windows** and **macOS** under **Artifacts**. Extract each outer archive once to get `StockSadit.exe` and `StockSadit-macOS.zip`.
 3. Test the apps before publishing. Check that the game starts on both sides and that captures appear and clear after **New game**.
 4. Under **Releases**, draft a release using a new tag on the same commit you built. Attach both files and select **Set as latest release** before publishing. Keep older tags and their downloads intact.
+
+## Publishing a release
+
+Update the version and build number in app/Info.plist and commit the changes. From a tested main branch, replace the example version and message below. Pushing a new version tag publishes both downloads once the Windows and macOS jobs pass. The annotated tag message becomes the release notes.
+
+```sh
+git push origin main
+git tag -a v1.5.0 -m "Describe what changed for players"
+git push origin v1.5.0
+```
+
+Use [Build StockSadit](https://github.com/sadithussain/chess-engine/actions/workflows/desktop.yml) to check progress. Running the workflow manually builds test artifacts without publishing a release.

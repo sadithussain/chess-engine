@@ -64,7 +64,7 @@ void testCase(const Case &c) {
 
 // A corner (3 attacks), a file edge (5), and the center (8).
 void testKnownPositions() {
-  const std::vector<Case> cases = {
+  const Case cases[] = {
       {"A1 corner", Square::A1, {Square::A2, Square::B1, Square::B2}},
       {"H4 edge",
        Square::H4,

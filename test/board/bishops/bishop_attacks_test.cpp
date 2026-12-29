@@ -68,7 +68,7 @@ void testCase(const Case &c) {
 // Open diagonals, a single blocker, two blockers on one ray, blockers on every
 // ray, a bishop boxed in by its neighbors, and occupancy that is not on a ray.
 void testKnownPositions() {
-  const std::vector<Case> cases = {
+  const Case cases[] = {
       {"A1 open diagonal",
        Square::A1,
        {},

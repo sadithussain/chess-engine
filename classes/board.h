@@ -260,6 +260,9 @@ public:
    */
   bool inCheck(Color side) const;
 
+  // Neither side has enough material for a possible checkmate.
+  bool insufficientMaterial() const;
+
   /**
    * Places a piece on a square and updates the bitboards to match.
    *

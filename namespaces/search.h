@@ -12,7 +12,9 @@
 
 namespace search {
 std::optional<Move> findBestMove(const Board &board, Color side, int depth = 1);
-// An empty budget searches to maxDepth without a time limit.
+// Timed searches can stop on a stable choice. Unlimited keeps searching
+// to maxDepth unless the move is forced or a mate has been resolved.
+// Both extend forcing exchanges past the nominal depth.
 std::optional<Move> timedMove(const Board &board, Color side, int maxDepth,
                               std::optional<std::chrono::milliseconds> budget,
                               const std::atomic_bool *cancel = nullptr);

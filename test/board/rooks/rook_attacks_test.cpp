@@ -68,7 +68,7 @@ void testCase(const Case &c) {
 // boxed in by its neighbors. The last case also has the rook's own square in
 // the occupancy, which must not affect the result.
 void testKnownPositions() {
-  const std::vector<Case> cases = {
+  const Case cases[] = {
       {"H1 corner, empty board",
        Square::H1,
        {},

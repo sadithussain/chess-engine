@@ -68,7 +68,7 @@ void testCase(const Case &c) {
 // a-file and h-file (1 attack), pawns one step from promotion, and pawns on the
 // far rank, which have nothing left to attack.
 void testKnownPositions() {
-  const std::vector<Case> cases = {
+  const Case cases[] = {
       {"E4 white", Square::E4, Color::White, {Square::D5, Square::F5}},
       {"E4 black", Square::E4, Color::Black, {Square::D3, Square::F3}},
       {"A4 white on a-file", Square::A4, Color::White, {Square::B5}},

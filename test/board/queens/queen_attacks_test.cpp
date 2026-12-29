@@ -68,7 +68,7 @@ void testCase(const Case &c) {
 // A corner queen with blockers on a rank, a file, and a diagonal, and a center
 // queen immediately surrounded on all eight sides.
 void testKnownPositions() {
-  const std::vector<Case> cases = {
+  const Case cases[] = {
       {"A1 corner, blockers on rank, file, and diagonal",
        Square::A1,
        {Square::D1, Square::A3, Square::C3},

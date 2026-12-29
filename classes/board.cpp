@@ -626,3 +626,18 @@ void Board::clearQueensideCastlingRight(Color side) {
 void Board::validColorIndex(Color side) {
   assert(side == Color::White || side == Color::Black);
 }
+
+bool Board::insufficientMaterial() const {
+  uint64_t bishops = 0, knights = 0;
+  for (auto c : {Color::White, Color::Black}) {
+    if (getPawnBitboard(c) || getRookBitboard(c) ||
+        getQueenBitboard(c))
+      return false;
+    bishops |= getBishopBitboard(c);
+    knights |= getKnightBitboard(c);
+  }
+  constexpr uint64_t dark = 0xaa55aa55aa55aa55ULL;
+  if (knights)
+    return std::popcount(knights | bishops) == 1;
+  return !(bishops & dark) || !(bishops & ~dark);
+}
