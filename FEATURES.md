@@ -12,7 +12,7 @@ Checked items are implemented locally. Open boxes are future work or require val
 - [x] Castling, en passant and promotion picker including underpromotion
 - [x] Right-click highlights, straight arrows and bent knight arrows
 - [x] Confirmed takeback of the last human move and bot reply, including pending replies
-- [x] Capture display, turn, thinking, check and game-end status
+- [x] Captured pieces and point totals for each side, turn, thinking, check and game-end status
 - [x] Move list, click-to-review, first/back/next/live controls and keyboard navigation
 - [x] Position review holds pending replies until live play resumes
 - [x] Evaluation bar follows the selected position, with draw and mate handling

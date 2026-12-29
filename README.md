@@ -70,7 +70,7 @@ You can also double-click **StockSadit.exe** in the **build** folder. Close the 
 
 Each move shows the piece that moved and its starting and ending squares. Click a move to review it, or step through the game with **Back** and **Next** or the left and right arrow keys. **First** shows the starting position. **Live** returns to the latest move. Review is read-only and holds any pending bot reply until you return to live play.
 
-The board, captures and evaluation bar follow the selected position. The white portion grows when White is ahead. Positive scores favor White and negative scores favor Black. Scores are in pawns and use the engine's static evaluation of material, piece placement, pawn structure, rook files, the bishop pair and king safety or endgame activity. Draws center the bar and checkmate fills it with the winner's color.
+Capture totals count 1 point per pawn, 3 per knight or bishop, 5 per rook and 9 per queen. The board, capture totals and evaluation bar follow the selected position. The white portion grows when White is ahead. Positive scores favor White and negative scores favor Black. Scores are in pawns and use the engine's static evaluation of material, piece placement, pawn structure, rook files, the bishop pair and king safety or endgame activity. Draws center the bar and checkmate fills it with the winner's color.
 
 Games end on checkmate, stalemate or insufficient material. The app also declares a draw automatically on threefold repetition or after 50 moves by each side without a pawn move or capture.
 

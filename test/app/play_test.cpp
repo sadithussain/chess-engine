@@ -4,6 +4,32 @@
 using desktop::Window;
 using namespace testsupport;
 
+static void testCapturePoints() {
+  using desktop::capturePoints;
+  CHECK(capturePoints({}) == 0, "No captures");
+  CHECK(capturePoints({WP, BP}) == 2 && capturePoints({WN, BN}) == 6 &&
+            capturePoints({WB, BB}) == 6 && capturePoints({WR, BR}) == 10 &&
+            capturePoints({WQ, BQ}) == 18,
+        "Both colors use the same capture values");
+
+  Window ui;
+  ui.playing = true;
+  CHECK(ui.game.play({12, 28}) && ui.game.play({51, 35}) &&
+            ui.game.play({28, 35}) && ui.game.play({59, 35}) &&
+            ui.game.play({1, 18}) && ui.game.play({35, 11}) &&
+            ui.game.play({3, 11}),
+        "e4 d5 exd5 Qxd5 Nc3 Qxd2+ Qxd2");
+  auto totals = [&](int white, int black) {
+    const auto &taken = ui.position().captures;
+    return capturePoints(taken[0]) == white && capturePoints(taken[1]) == black;
+  };
+  CHECK(totals(10, 2), "White took a pawn and queen, Black took two pawns");
+  CHECK(ui.seek(3) && totals(1, 0), "Review shows historical points");
+  CHECK(ui.seek(7) && totals(10, 2), "Live restores current points");
+  ui.takeBack();
+  CHECK(totals(1, 2), "Takeback removes the captured queen from the score");
+}
+
 static void testTakeback() {
   Window ui;
   ui.playing = true;
@@ -91,6 +117,7 @@ static void testChoice() {
         "v1 full root selection");
 }
 int main() {
+  testCapturePoints();
   testTakeback();
   testChoice();
   return failures ? 1 : 0;

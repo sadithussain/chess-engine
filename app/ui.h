@@ -585,6 +585,15 @@ inline std::wstring notation(Move m) {
   return s;
 }
 
+inline int capturePoints(const std::vector<Piece> &taken) {
+  // Indexed by piece kind, independent of color and engine evaluation.
+  constexpr int points[] = {0, 1, 3, 3, 5, 9, 0};
+  int total = 0;
+  for (Piece piece : taken)
+    total += points[typeIndex(piece) + 1];
+  return total;
+}
+
 inline void sidebar(Canvas &g, const Window &ui) {
   if (!g.visible({624, 32, 332, 576}))
     return;
@@ -675,8 +684,9 @@ inline void sidebar(Canvas &g, const Window &ui) {
     for (int sideIndex = 0; sideIndex < 2; sideIndex++) {
       const auto &taken = game.captures[sideIndex];
       float y = 190.f + sideIndex * 48;
+      const int points = capturePoints(taken);
       g.label(std::wstring(sideIndex ? L"BLACK TOOK  " : L"WHITE TOOK  ") +
-                  std::to_wstring(taken.size()),
+                  std::to_wstring(points) + (points == 1 ? L" PT" : L" PTS"),
               {654, y, 268, 18}, 12, muted, true);
       g.fill({656, y + 18, 268, 27}, Ink(169, 192, 185));
       float spacing =
