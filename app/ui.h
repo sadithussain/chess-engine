@@ -37,9 +37,16 @@ inline Rect timeTile(int seconds) {
   return {656.f + 36 * (seconds - 1), 268, 32, 42};
 }
 inline Rect tile(int i) { return {656.f + 92 * i, 354, 84, 62}; }
-enum class Style { LittleChess, Classic };
+// Saved preferences store these values, so add new styles at the end.
+enum class Style { LittleChess, Classic, Basic };
+constexpr Style styles[] = {Style::LittleChess, Style::Classic, Style::Basic};
+constexpr const wchar_t *styleNames[] = {L"Little Chess", L"Classic", L"Basic"};
+inline Style savedStyle(long long value) {
+  return value >= 0 && value < int(std::size(styles)) ? Style(value)
+                                                      : Style::LittleChess;
+}
 inline Rect styleTile(Style style) {
-  return {style == Style::LittleChess ? 656.f : 794.f, 458, 130, 48};
+  return {656.f + 92 * int(style), 456, 84, 54};
 }
 // The atlas starts with White on top, king through pawn from left to right.
 inline Rect sprite(Piece p, float size = 512) {
@@ -352,7 +359,7 @@ struct Window {
       return;
     }
     if (!playing) {
-      for (auto option : {Style::LittleChess, Style::Classic})
+      for (auto option : styles)
         if (styleTile(option).Contains(x, y))
           style = option;
       for (int seconds = 0; seconds <= 5; ++seconds)
@@ -644,14 +651,14 @@ inline void sidebar(Canvas &g, const Window &ui) {
               true, true);
     }
     g.label(L"PIECE STYLE", {654, 428, 268, 28}, 15, mint, true);
-    for (auto style : {Style::LittleChess, Style::Classic}) {
+    for (auto style : styles) {
       auto r = styleTile(style);
       bool active = ui.style == style;
       g.fill(r, active ? mint : slate);
       g.piece(active ? Piece::BlackKnight : Piece::WhiteKnight,
-              {r.X + 4, r.Y + 7, 34, 34}, style);
-      g.label(style == Style::LittleChess ? L"Little Chess" : L"Classic",
-              {r.X + 38, r.Y, 92, 48}, 14, active ? night : paper, true, true);
+              {r.X, r.Y + 2, 84, 32}, style);
+      g.label(styleNames[int(style)], {r.X, r.Y + 33, 84, 20}, 13,
+              active ? night : paper, true, true);
     }
   } else {
     const auto &game = ui.position();

@@ -6,10 +6,20 @@ namespace ui = desktop;
 
 // Rasterize once at Retina resolution instead of filtering the original PNGs
 // for every piece on every mouse event.
-NSImage *cachedImage(NSString *name, NSInteger width, NSInteger height) {
+bool drawResource(NSString *name, NSRect r) {
   NSImage *source = [NSImage imageNamed:name];
-  if (!source)
+  [source drawInRect:r
+            fromRect:NSZeroRect
+           operation:NSCompositingOperationCopy
+            fraction:1.0];
+  return source != nil;
+}
+
+// Classic has no artwork. It draws font glyphs instead of using an atlas.
+NSImage *loadSheet(ui::Style style) {
+  if (style == ui::Style::Classic)
     return nil;
+  constexpr NSInteger width = 6 * ui::cell, height = 2 * ui::cell;
   NSBitmapImageRep *pixels =
       [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
                                               pixelsWide:width * 2
@@ -28,11 +38,27 @@ NSImage *cachedImage(NSString *name, NSInteger width, NSInteger height) {
   [NSGraphicsContext saveGraphicsState];
   [NSGraphicsContext setCurrentContext:context];
   context.imageInterpolation = NSImageInterpolationHigh;
-  [source drawInRect:NSMakeRect(0, 0, width * 2, height * 2)
-            fromRect:NSZeroRect
-           operation:NSCompositingOperationCopy
-            fraction:1.0];
+  bool loaded = true;
+  if (style == ui::Style::LittleChess)
+    loaded = drawResource(@"LittleChess",
+                          NSMakeRect(0, 0, width * 2, height * 2));
+  else {
+    // Basic has one image per piece, in the order used by typeIndex.
+    NSArray<NSString *> *names =
+        @[ @"pawn", @"knight", @"bishop", @"rook", @"queen", @"king" ];
+    for (int side = 0; side < 2; ++side)
+      for (int kind = 0; kind < 6; ++kind) {
+        auto r = ui::sprite(Piece(side * 8 + kind + 1), ui::cell * 2);
+        NSString *name = [names[kind] stringByAppendingString:side ? @"-b"
+                                                                   : @"-w"];
+        // Bitmap coordinates start at the lower left.
+        loaded &= drawResource(name, NSMakeRect(r.X, height * 2 - r.Y - r.Height,
+                                                r.Width, r.Height));
+      }
+  }
   [NSGraphicsContext restoreGraphicsState];
+  if (!loaded)
+    return nil;
   pixels.size = NSMakeSize(width, height);
   NSImage *result = [[NSImage alloc] initWithSize:pixels.size];
   [result addRepresentation:pixels];
@@ -52,10 +78,13 @@ NSString *stringFor(const std::wstring &text) {
                                 encoding:NSUTF32LittleEndianStringEncoding];
 }
 
+using Sheets = std::array<NSImage *, std::size(ui::styles)>;
+
 struct MacCanvas : ui::Canvas {
-  NSImage *sheet;
+  const Sheets &sheets;
   NSView *view;
-  MacCanvas(NSImage *image, NSView *owner) : sheet(image), view(owner) {}
+  MacCanvas(const Sheets &images, NSView *owner)
+      : sheets(images), view(owner) {}
   bool visible(ui::Rect r) override {
     return [view needsToDrawRect:NSMakeRect(r.X, r.Y, r.Width, r.Height)];
   }
@@ -82,7 +111,7 @@ struct MacCanvas : ui::Canvas {
   void piece(Piece p, ui::Rect r, ui::Style style) override {
     if (p == Piece::Empty)
       return;
-    if (style == ui::Style::LittleChess && sheet) {
+    if (NSImage *sheet = sheets[int(style)]) {
       auto dst = ui::squareIn(r);
       auto src = ui::sprite(p, ui::cell);
       // NSImage source coordinates start at the lower left.
@@ -136,7 +165,7 @@ struct MacCanvas : ui::Canvas {
 
 @interface ChessView : NSView {
   desktop::Window state;
-  NSImage *sheet;
+  Sheets sheets;
   std::optional<desktop::Frame> rendered;
 }
 @end
@@ -175,8 +204,13 @@ struct MacCanvas : ui::Canvas {
 - (instancetype)initWithFrame:(NSRect)frame {
   self = [super initWithFrame:frame];
   if (self) {
-    sheet = cachedImage(@"LittleChess", 6 * desktop::cell, 2 * desktop::cell);
-    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"ClassicPieces"])
+    for (auto style : desktop::styles)
+      sheets[int(style)] = loadSheet(style);
+    // Older versions only saved whether Classic was selected.
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    if ([defaults objectForKey:@"PieceStyle"])
+      state.style = desktop::savedStyle([defaults integerForKey:@"PieceStyle"]);
+    else if ([defaults boolForKey:@"ClassicPieces"])
       state.style = desktop::Style::Classic;
     NSURL *url = [NSBundle.mainBundle URLForResource:@"chess-com-check-sound"
                                       withExtension:@"mp3"];
@@ -193,7 +227,7 @@ struct MacCanvas : ui::Canvas {
 }
 
 - (void)drawRect:(NSRect)dirty {
-  MacCanvas canvas(sheet, self);
+  MacCanvas canvas(sheets, self);
   canvas.fill({0, 0, desktop::width, desktop::height}, desktop::night);
   desktop::board(canvas, state, *rendered);
   desktop::sidebar(canvas, state);
@@ -221,9 +255,8 @@ struct MacCanvas : ui::Canvas {
   else
     state.release(point, right);
   if (state.style != previous)
-    [[NSUserDefaults standardUserDefaults]
-        setBool:(state.style == desktop::Style::Classic)
-         forKey:@"ClassicPieces"];
+    [[NSUserDefaults standardUserDefaults] setInteger:NSInteger(state.style)
+                                               forKey:@"PieceStyle"];
   [self refresh];
   if (thinking && !state.reply.valid())
     [NSObject cancelPreviousPerformRequestsWithTarget:self

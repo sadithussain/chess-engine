@@ -55,12 +55,13 @@ all: $(TEST_BINS)
 GAME_DEPS := $(LIB_SRCS) $(wildcard app/*.h classes/*.h enums/*.h namespaces/*.h structs/*.h) Makefile
 CHECK_SOUND := assets/audios/chess-com-check-sound.mp3
 PIECES := assets/pieces/little-chess/spritesheet/pieces_spritesheet_512.png
+BASIC_PIECES := $(wildcard assets/pieces/basic/*.png)
 
 ifeq ($(OS),Windows_NT)
 .PHONY: game
 game: $(BUILD)/StockSadit.exe
 
-$(BUILD)/pieces.o: app/pieces.rc $(PIECES) $(CHECK_SOUND)
+$(BUILD)/pieces.o: app/pieces.rc $(PIECES) $(BASIC_PIECES) $(CHECK_SOUND)
 	@$(call mkdir,$(@D))
 	windres $< -O coff -o $@
 
@@ -72,10 +73,10 @@ APP := $(BUILD)/StockSadit.app
 .PHONY: game mac-zip
 game: $(APP)/Contents/MacOS/StockSadit
 
-$(APP)/Contents/MacOS/StockSadit: app/mac.mm app/Info.plist $(GAME_DEPS) $(PIECES) $(CHECK_SOUND)
+$(APP)/Contents/MacOS/StockSadit: app/mac.mm app/Info.plist $(GAME_DEPS) $(PIECES) $(BASIC_PIECES) $(CHECK_SOUND)
 	mkdir -p $(@D) $(APP)/Contents/Resources
 	cp $(PIECES) $(APP)/Contents/Resources/LittleChess.png
-	cp $(CHECK_SOUND) $(APP)/Contents/Resources/
+	cp $(BASIC_PIECES) $(CHECK_SOUND) $(APP)/Contents/Resources/
 	cp app/Info.plist $(APP)/Contents/Info.plist
 	clang++ $(CXXFLAGS) -O2 -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -fobjc-arc app/mac.mm $(LIB_SRCS) -framework Cocoa -o $@
 	codesign --force --sign - $(APP)

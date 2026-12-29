@@ -37,26 +37,40 @@ Microsoft::WRL::ComPtr<IStream> resourceStream(HINSTANCE instance, int id) {
 }
 // Downsample once at startup. A 2x atlas also covers high-DPI windows.
 constexpr int spritePixels = cell * 2;
-std::unique_ptr<Gdiplus::Bitmap> cachedImage(HINSTANCE instance, int id,
-                                             int width, int height) {
+bool drawResource(Graphics &g, HINSTANCE instance, int id, Rect r) {
   auto stream = resourceStream(instance, id);
   if (!stream)
-    return {};
+    return false;
   Gdiplus::Bitmap source(stream.Get());
-  if (source.GetLastStatus() != Gdiplus::Ok)
+  return source.GetLastStatus() == Gdiplus::Ok &&
+         g.DrawImage(&source, native(r)) == Gdiplus::Ok;
+}
+// Classic has no artwork. It draws font glyphs instead of using an atlas.
+std::unique_ptr<Gdiplus::Bitmap> loadSheet(HINSTANCE instance, Style style) {
+  if (style == Style::Classic)
     return {};
+  constexpr int width = 6 * spritePixels, height = 2 * spritePixels;
   auto result =
       std::make_unique<Gdiplus::Bitmap>(width, height, PixelFormat32bppPARGB);
   Graphics g(result.get());
   g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
   g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
-  if (g.DrawImage(&source, 0, 0, width, height) != Gdiplus::Ok)
-    return {};
+  if (style == Style::LittleChess)
+    return drawResource(g, instance, 101, {0, 0, width, height})
+               ? std::move(result)
+               : nullptr;
+  // Basic has one image per piece. Resource IDs are 110 plus the Piece value.
+  for (int color : {0, 8})
+    for (int kind = 1; kind <= 6; ++kind)
+      if (!drawResource(g, instance, 110 + color + kind,
+                        sprite(Piece(color + kind), spritePixels)))
+        return {};
   return result;
 }
 
 struct WindowsUI : Window {
-  std::unique_ptr<Gdiplus::Bitmap> sheet, buffer;
+  std::array<std::unique_ptr<Gdiplus::Bitmap>, std::size(styles)> sheets;
+  std::unique_ptr<Gdiplus::Bitmap> buffer;
   std::unique_ptr<Gdiplus::Bitmap> composite, dragSprite;
   Frame frame{*this};
   std::vector<RECT> pending;
@@ -84,13 +98,21 @@ struct WindowsUI : Window {
   }
 
   void loadPieces(HINSTANCE instance) {
-    DWORD classic = 0, bytes = sizeof(classic);
-    RegGetValueW(HKEY_CURRENT_USER, preferences, L"ClassicPieces",
-                 RRF_RT_REG_DWORD, nullptr, &classic, &bytes);
-    if (classic)
+    auto read = [](const wchar_t *name, DWORD &value) {
+      DWORD bytes = sizeof(value);
+      return RegGetValueW(HKEY_CURRENT_USER, preferences, name,
+                          RRF_RT_REG_DWORD, nullptr, &value,
+                          &bytes) == ERROR_SUCCESS;
+    };
+    // Older versions only saved whether Classic was selected.
+    DWORD saved = 0;
+    if (read(L"PieceStyle", saved))
+      style = savedStyle(saved);
+    else if (read(L"ClassicPieces", saved) && saved)
       style = Style::Classic;
     frame = Frame(*this);
-    sheet = cachedImage(instance, 101, 6 * spritePixels, 2 * spritePixels);
+    for (auto option : styles)
+      sheets[int(option)] = loadSheet(instance, option);
   }
 
   float scale = 1, left = 0, top = 0;
@@ -140,9 +162,9 @@ struct WindowsCanvas : Canvas {
   void piece(Piece p, Rect r, Style style) override {
     if (p == Piece::Empty)
       return;
-    if (style == Style::LittleChess && ui.sheet) {
+    if (const auto &sheet = ui.sheets[int(style)]) {
       auto src = sprite(p, spritePixels);
-      g.DrawImage(ui.sheet.get(), native(squareIn(r)), src.X, src.Y, src.Width,
+      g.DrawImage(sheet.get(), native(squareIn(r)), src.X, src.Y, src.Width,
                   src.Height, Gdiplus::UnitPixel);
       return;
     }
@@ -318,9 +340,9 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
         ReleaseCapture();
     }
     if (previous != ui.style) {
-      DWORD classic = ui.style == Style::Classic;
-      RegSetKeyValueW(HKEY_CURRENT_USER, preferences, L"ClassicPieces",
-                      REG_DWORD, &classic, sizeof(classic));
+      DWORD saved = DWORD(ui.style);
+      RegSetKeyValueW(HKEY_CURRENT_USER, preferences, L"PieceStyle", REG_DWORD,
+                      &saved, sizeof(saved));
     }
     if (ui.reply.valid())
       SetTimer(hwnd, 1, 50, nullptr);
@@ -392,7 +414,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
     }
   }
   ui.onCheck = {};
-  ui.sheet.reset();
+  ui.sheets = {};
   ui.dragSprite.reset();
   ui.composite.reset();
   ui.buffer.reset();

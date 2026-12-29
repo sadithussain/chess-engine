@@ -7,7 +7,7 @@ Checked items are implemented locally. Open boxes are future work or require val
 - [x] Windows desktop app with embedded artwork and a macOS Cocoa frontend
 - [x] Easy / Medium / Hard / Rayyan / Abid / Zafir, 1–5 seconds or Unlimited
 - [x] Play White, Black or Random with the board facing the player
-- [x] Little Chess and Classic piece styles, preview and saved preference
+- [x] Little Chess, Classic and Basic piece styles, preview and saved preference
 - [x] Click or drag to move, legal destinations and capture markers, cancel invalid drops
 - [x] Castling, en passant and promotion picker including underpromotion
 - [x] Right-click highlights, straight arrows and bent knight arrows

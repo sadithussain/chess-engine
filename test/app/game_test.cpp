@@ -215,6 +215,14 @@ int main() {
     ui.click(r.X + r.Width / 2, r.Y + r.Height / 2);
   };
   CHECK(ui.style == desktop::Style::LittleChess, "Default to Little Chess");
+  for (auto style : desktop::styles) {
+    click(desktop::styleTile(style));
+    CHECK(ui.style == style && desktop::savedStyle(int(style)) == style,
+          "Each piece style is selectable and restorable");
+  }
+  CHECK(desktop::savedStyle(-1) == desktop::Style::LittleChess &&
+            desktop::savedStyle(99) == desktop::Style::LittleChess,
+        "Unknown saved styles use the default");
   click(desktop::styleTile(desktop::Style::Classic));
   CHECK(ui.style == desktop::Style::Classic, "Select classic pieces");
   CHECK(desktop::sprite(Piece::WhiteKing).X == 0 &&

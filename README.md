@@ -78,9 +78,9 @@ Games end on checkmate, stalemate or insufficient material. The app also declare
 
 ## Piece style
 
-Choose **Little Chess** (the default) or **Classic** before starting a game. The board previews your choice immediately. The app remembers it for future games and uses the same artwork for captures and promotions.
+Choose **Little Chess** (the default), **Classic** or **Basic** before starting a game. The board previews your choice immediately. The app remembers it for future games and uses the same artwork for captures and promotions.
 
-Both builds bundle the [Little Chess](https://gexclash.itch.io/little-chess) sprite sheet by gexclash under [CC0](assets/pieces/little-chess/LICENSE.txt). Players don't need a separate assets folder.
+Both builds bundle the [Little Chess](https://gexclash.itch.io/little-chess) sprite sheet by gexclash under [CC0](assets/pieces/little-chess/LICENSE.txt) and the Basic images from `assets/pieces/basic`. Players don't need a separate assets folder.
 
 ## Difficulty and engine time
 
