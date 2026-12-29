@@ -2,7 +2,7 @@
 
 Play chess against StockSadit v1 on Windows or macOS. Both desktop apps use the same C++ move generator, evaluation, search and game controls.
 
-[Download the latest release](https://github.com/sadithussain/chess-engine/releases/latest). On Windows, run **StockSadit.exe**. On macOS, extract **StockSadit-macOS.zip** and open the app. The Mac download is ad hoc signed and is not notarized.
+[Download the latest release](https://github.com/sadithussain/chess-engine/releases/latest). On Windows, run **StockSadit.exe**. For macOS, build from source using the steps below.
 
 ## Build and play on macOS
 
@@ -94,21 +94,8 @@ If you have MinGW Make installed, `mingw32-make game` builds the same Windows ex
 
 On macOS and Linux, run `make test` with a C++23 compiler. The Windows frontend uses GDI+ and the Mac frontend uses Cocoa.
 
-## Build both downloads from GitHub
+## Publish a Windows release manually
 
-1. Push the code to `main`. In **Actions**, choose **Build StockSadit** and click **Run workflow** on `main`. This manual workflow runs the tests and builds both apps without publishing a release.
-2. Open the completed run and download **Windows** and **macOS** under **Artifacts**. Extract each outer archive once to get `StockSadit.exe` and `StockSadit-macOS.zip`.
-3. Test the apps before publishing. Check that the game starts on both sides and that captures appear and clear after **New game**.
-4. To publish from the tested commit, follow the tag instructions below.
-
-## Publishing a release
-
-Update the version and build number in app/Info.plist and commit the changes. From a tested main branch, replace the example version and message below. Pushing a new version tag publishes both downloads once the Windows and macOS jobs pass. The annotated tag message becomes the release notes.
-
-```sh
-git push origin main
-git tag -a v1.5.0 -m "Describe what changed for players"
-git push origin v1.5.0
-```
-
-Use [Build StockSadit](https://github.com/sadithussain/chess-engine/actions/workflows/desktop.yml) to check progress. Running the workflow manually builds test artifacts without publishing a release.
+1. Run `.\build-windows.cmd` in PowerShell and test `.\build\StockSadit.exe`.
+2. Push the tested source to GitHub. Open [New release](https://github.com/sadithussain/chess-engine/releases/new) and select the tag for that commit, or create a new tag on that commit.
+3. Enter the title and release notes, attach `build\StockSadit.exe`, then select **Publish release**. Creating a tag alone does not publish a download.
