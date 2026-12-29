@@ -3,6 +3,7 @@
 #include "game.h"
 #include <cmath>
 #include <future>
+#include <functional>
 #include <tuple>
 
 namespace desktop {
@@ -24,17 +25,22 @@ constexpr int width = 980, height = 640, cell = 72;
 const Ink paper(246, 248, 243), mint(137, 229, 187), muted(165, 184, 183),
     night(17, 27, 33), panel(27, 41, 48), slate(44, 62, 69), black(22, 27, 34);
 const Rect action(656, 520, 268, 52);
+const Rect newGameButton(656, 520, 130, 52), takebackButton(794, 520, 130, 52);
 inline Rect navigation(int i) { return {656.f + 68 * i, 464, 64, 36}; }
-inline Rect difficultyTile(int i) { return {656.f + 92 * i, 200, 84, 40}; }
+inline Rect difficultyTile(int i) {
+  if (i < 3)
+    return {656.f + 92 * i, 196, 84, 32};
+  return {656.f + 92 * (i - 3), 234, 84, 32};
+}
 inline Rect timeTile(int seconds) {
   if (!seconds)
-    return {836, 274, 88, 40};
-  return {656.f + 36 * (seconds - 1), 274, 32, 40};
+    return {836, 298, 88, 36};
+  return {656.f + 36 * (seconds - 1), 298, 32, 36};
 }
-inline Rect tile(int i) { return {656.f + 92 * i, 349, 84, 62}; }
+inline Rect tile(int i) { return {656.f + 92 * i, 366, 84, 62}; }
 enum class Style { LittleChess, Classic };
 inline Rect styleTile(Style style) {
-  return {style == Style::LittleChess ? 656.f : 794.f, 448, 130, 48};
+  return {style == Style::LittleChess ? 656.f : 794.f, 458, 130, 48};
 }
 // The atlas starts with White on top, king through pawn from left to right.
 inline Rect sprite(Piece p, float size = 512) {
@@ -91,6 +97,8 @@ inline std::vector<Point> arrowShape(Arrow arrow, Color bottom) {
   return outline;
 }
 
+enum class Sound { Knight, Bishop, Rook, Queen, Check };
+
 struct Window {
   struct Gesture {
     Point down, cursor;
@@ -103,6 +111,27 @@ struct Window {
   std::vector<Arrow> arrows;
   std::array<bool, 64> marked{};
   std::optional<int> review;
+  bool confirming = false;
+
+  bool canTakeBack() const {
+    return playing && !review && promotions.empty() &&
+           game.history.size() >= (player == Color::White ? 1u : 2u);
+  }
+
+  void takeBack() {
+    if (!canTakeBack())
+      return;
+    stopSearch();
+    // Replay the retained prefix silently to restore repetition counts,
+    // captures, castling rights, en passant, and the halfmove clock.
+    size_t keep = game.history.size() - (game.turn == player ? 2 : 1);
+    Game restored;
+    for (size_t i = 0; i < keep; ++i)
+      restored.play(game.history[i]);
+    game = std::move(restored);
+    engine.reset();
+    advance();
+  }
 
   int ply() const { return review.value_or(int(game.history.size())); }
   const Position &position() const {
@@ -118,8 +147,8 @@ struct Window {
     return {696.f + 114 * (i % 2), 310.f + (i / 2 - firstRow()) * 29, 114, 29};
   }
   bool seek(int target) {
-    if (!playing || target < 0 || target > int(game.history.size()) ||
-        target == ply())
+    if (confirming || !playing || target < 0 ||
+        target > int(game.history.size()) || target == ply())
       return false;
     review = target;
     if (target == int(game.history.size()))
@@ -151,6 +180,11 @@ struct Window {
   void press(Point p, bool right) {
     if (gesture)
       return;
+    if (confirming) {
+      if (!right)
+        click(p.x, p.y);
+      return;
+    }
     int from = hit(p);
     if (!right) {
       if (from >= 0)
@@ -215,11 +249,14 @@ struct Window {
   Style style = Style::LittleChess;
   Color player = Color::White;
   bool playing = false;
-  int selected = -1, version = 0, difficulty = 0;
+  int selected = -1, version = 1, difficulty = 0;
   std::optional<std::chrono::seconds> budget = std::chrono::seconds(3);
   std::vector<Move> promotions;
   std::atomic_bool cancel{false};
   std::future<std::optional<Move>> reply;
+
+  OpeningRotation openings;
+  std::optional<v2::Engine> engine;
 
   ~Window() { stopSearch(); }
 
@@ -243,6 +280,23 @@ struct Window {
     return true;
   }
 
+  std::function<void(Sound)> playSound;
+
+  // Only committed live moves produce sound. Use the post-move occupancy,
+  // including captures, newly opened lines and the actual promotion piece.
+  void commitMove(Move move) {
+    if (!game.play(move) || !playSound)
+      return;
+    const int type = typeIndex(game.board.pieceAt(move.to));
+    constexpr Sound sounds[] = {Sound::Knight, Sound::Bishop, Sound::Rook,
+                                Sound::Queen};
+    if (type >= 1 && type <= 4 &&
+        game.board.isSquareAttacked(move.to, game.turn))
+      playSound(sounds[type - 1]);
+    if (game.board.inCheck(game.turn))
+      playSound(Sound::Check);
+  }
+
   bool poll() {
     if (review || !reply.valid() ||
         reply.wait_for(std::chrono::milliseconds(0)) !=
@@ -252,7 +306,7 @@ struct Window {
     if (move) {
       clearMarks();
       gesture.reset();
-      game.play(*move);
+      commitMove(*move);
     }
     return true;
   }
@@ -264,17 +318,39 @@ struct Window {
     promotions.clear();
     if (game.result.empty() && game.turn != player) {
       cancel = false;
-      reply = std::async(std::launch::async, engines[version].play, game.board,
-                         game.turn, levels[difficulty], budget, &cancel);
+      auto position = game.snapshot();
+      if (auto first = openings.pick(position, game.history)) {
+        // A ready future follows the same review and cancellation path.
+        std::promise<std::optional<Move>> ready;
+        reply = ready.get_future();
+        ready.set_value(first);
+        return;
+      }
+      if (version == 1 && !engine)
+        engine.emplace();
+      reply = std::async(std::launch::async, engines[version].play,
+                         std::move(position), engine ? &*engine : nullptr,
+                         levels[difficulty], budget, &cancel);
     }
   }
 
   void click(float x, float y) {
-    if (action.Contains(x, y)) {
+    if (confirming) {
+      confirming = false;
+      if (newGameButton.Contains(x, y))
+        takeBack();
+      return;
+    }
+    if (playing && takebackButton.Contains(x, y)) {
+      confirming = canTakeBack();
+      return;
+    }
+    if ((playing ? newGameButton : action).Contains(x, y)) {
       stopSearch();
       clearMarks();
       gesture.reset();
       playing = !playing;
+      engine.reset();
       game = Game{};
       review.reset();
       selected = -1;
@@ -292,9 +368,10 @@ struct Window {
       for (int seconds = 0; seconds <= 5; ++seconds)
         if (timeTile(seconds).Contains(x, y))
           timeKey(seconds ? '0' + seconds : 'u');
-      for (int i = 0; i < 3; i++) {
+      for (int i = 0; i < int(std::size(levels)); ++i)
         if (difficultyTile(i).Contains(x, y))
           difficulty = i;
+      for (int i = 0; i < 3; i++) {
         if (tile(i).Contains(x, y))
           choice = SideChoice(i);
       }
@@ -317,7 +394,7 @@ struct Window {
     if (!promotions.empty()) {
       for (int i = 0; i < int(promotions.size()); i++) {
         if (promotion(i).Contains(x, y)) {
-          game.play(promotions[i]);
+          commitMove(promotions[i]);
           advance();
           return;
         }
@@ -337,7 +414,7 @@ struct Window {
       if (m.promotion != Piece::Empty)
         promotions.push_back(m);
       else {
-        game.play(m);
+        commitMove(m);
         advance();
         return true;
       }
@@ -380,7 +457,7 @@ struct Frame {
                 std::clamp(p.y - cell / 2, 32.f, 608.f - cell), cell, cell};
   }
   std::tuple<bool, SideChoice, int, int, std::optional<std::chrono::seconds>,
-             int, size_t, bool>
+             int, size_t, bool, bool, bool>
       sidebarState;
 
   explicit Frame(const Window &ui)
@@ -390,7 +467,7 @@ struct Frame {
         style(ui.style), promotion(!ui.promotions.empty()), arrows(ui.arrows),
         sidebarState(ui.playing, ui.choice, ui.version, ui.difficulty,
                      ui.budget, ui.ply(), ui.game.history.size(),
-                     ui.reply.valid()) {
+                     ui.reply.valid(), ui.confirming, ui.canTakeBack()) {
     const auto &pos = ui.position();
     bool check = pos.board.inCheck(pos.turn);
     for (int sq = 0; sq < 64; ++sq) {
@@ -534,14 +611,18 @@ inline void sidebar(Canvas &g, const Window &ui) {
   g.label(L"StockSadit", {652, 36.f, 280, 54}, 34, paper, true);
   if (!ui.playing) {
     g.label(L"ENGINE VERSION", {654, 88, 268, 32}, 15, mint, true);
-    g.label(L"DIFFICULTY", {654, 166, 268, 32}, 15, mint, true);
-    for (int i = 0; i < 3; i++) {
+    g.label(L"DIFFICULTY", {654, 162, 160, 32}, 15, mint, true);
+    g.label(
+        std::to_wstring(levels[ui.difficulty].depth(ui.budget.has_value())) +
+            L" ply",
+        {846, 162, 78, 32}, 14, muted, true, true);
+    for (int i = 0; i < int(std::size(levels)); ++i) {
       bool active = ui.difficulty == i;
       g.fill(difficultyTile(i), active ? mint : slate);
       g.label(levels[i].name, difficultyTile(i), 16, active ? night : paper,
               true, true);
     }
-    g.label(L"MAX SECONDS PER MOVE", {654, 242, 268, 32}, 15, mint, true);
+    g.label(L"MAX SECONDS PER MOVE", {654, 267, 268, 30}, 15, mint, true);
     for (int seconds = 0; seconds <= 5; ++seconds) {
       bool active = ui.budget ? ui.budget->count() == seconds : !seconds;
       auto r = timeTile(seconds);
@@ -549,7 +630,7 @@ inline void sidebar(Canvas &g, const Window &ui) {
       g.label(seconds ? std::to_wstring(seconds) : L"Unlimited", r, 15,
               active ? night : paper, true, true);
     }
-    g.label(L"PLAY AS", {654, 316, 268, 32}, 15, mint, true);
+    g.label(L"PLAY AS", {654, 335, 268, 30}, 15, mint, true);
     const wchar_t *names[] = {L"White", L"Black", L"Random"};
     for (int i = 0; i < 3; i++) {
       auto r = tile(i);
@@ -564,7 +645,7 @@ inline void sidebar(Canvas &g, const Window &ui) {
       g.label(names[i], {r.X, r.Y + 34, 84, 26}, 16, active ? night : paper,
               true, true);
     }
-    g.label(L"PIECE STYLE", {654, 414, 268, 32}, 15, mint, true);
+    g.label(L"PIECE STYLE", {654, 429, 268, 28}, 15, mint, true);
     for (auto style : {Style::LittleChess, Style::Classic}) {
       auto r = styleTile(style);
       bool active = ui.style == style;
@@ -577,7 +658,10 @@ inline void sidebar(Canvas &g, const Window &ui) {
   } else {
     const auto &game = ui.position();
     int score = game.result.empty()
-                    ? eval::evaluatePosition(game.board, Color::White)
+                    ? (ui.version == 1
+                           ? v2::evaluate(game.board, game.turn) *
+                                 (game.turn == Color::White ? 1 : -1)
+                           : eval::evaluatePosition(game.board, Color::White))
                     : 0;
     bool mate = !game.result.empty() && ui.game.legal.empty() &&
                 game.board.inCheck(game.turn);
@@ -649,9 +733,21 @@ inline void sidebar(Canvas &g, const Window &ui) {
               true);
     }
   }
-  g.fill(action, mint);
-  g.label(ui.playing ? L"New game" : L"Start game", action, 20, night, true,
-          true);
+  if (!ui.playing) {
+    g.fill(action, mint);
+    g.label(L"Start game", action, 20, night, true, true);
+    return;
+  }
+  // Confirm on the opposite side so a double click cannot undo a move.
+  bool enabled = ui.canTakeBack();
+  g.fill(newGameButton, mint);
+  g.fill(takebackButton, enabled ? slate : night);
+  g.label(ui.confirming ? L"Yes, undo" : L"New game", newGameButton, 17,
+          night, true, true);
+  g.label(ui.confirming ? L"Cancel" : L"Takeback", takebackButton, 17,
+          enabled ? paper : muted, true, true);
+  if (ui.confirming)
+    g.label(L"Undo your last move?", {656, 575, 268, 28}, 15, paper, true, true);
 }
 
 } // namespace desktop

@@ -431,6 +431,13 @@ public:
    */
   static bool validSquareIndex(int square);
 
+  struct Undo {
+    std::array<CastlingRights, 2> rights;
+    std::optional<int> ep;
+    Piece mover, captured;
+    int captureSquare;
+  };
+
   /**
    * Applies a move that has already been accepted as legal.
    *
@@ -450,7 +457,14 @@ public:
    * @param move The move to apply. from and to are square indices. promotion
    *             is Piece::Empty unless the move promotes a pawn.
    */
-  void makeMove(const Move &move);
+  Undo makeMove(const Move &move);
+  void unmakeMove(Move move, const Undo &undo);
+  uint64_t key(Color side) const;
+  int staticScore(bool endgame) const { return scores[endgame]; }
+  void setRights(Color side, CastlingRights rights) {
+    castlingRights[colorIndex(side)] = rights;
+  }
+  static uint64_t between(int a, int b);
 
   /**
    * Returns whether an en passant target square is currently set.
@@ -563,6 +577,9 @@ public:
   void clearCastlingRightForRook(Piece piece, int square);
 
 private:
+  uint64_t placement = 0;
+  int scores[2]{};
+  void updatePiece(Piece p, int sq, int sign);
   // The piece on each square, indexed 0-63. Every square starts as
   // Piece::Empty. See piece.h for how Piece values are encoded.
   std::array<Piece, 64> squares{Piece::Empty};

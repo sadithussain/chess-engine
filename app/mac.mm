@@ -179,13 +179,31 @@ struct MacCanvas : ui::Canvas {
     sheet = cachedImage(@"LittleChess", 6 * desktop::cell, 2 * desktop::cell);
     if ([[NSUserDefaults standardUserDefaults] boolForKey:@"ClassicPieces"])
       state.style = desktop::Style::Classic;
+    // Separate voices allow a check and a piece sound to overlap.
+    static NSSound *clips[5][2];
+    static int next[5];
+    NSArray<NSString *> *names = @[@"the-knight", @"the-bishop", @"the-roooook",
+                                   @"the-queen", @"chess-com-check-sound"];
+    for (int i = 0; i < 5; ++i) {
+      NSURL *url = [NSBundle.mainBundle URLForResource:names[i] withExtension:@"mp3"];
+      if (url)
+        for (int j = 0; j < 2; ++j)
+          clips[i][j] = [[NSSound alloc] initWithContentsOfURL:url byReference:NO];
+    }
+    state.playSound = [](desktop::Sound id) {
+      int i = static_cast<int>(id);
+      NSSound *sound = clips[i][next[i]];
+      next[i] ^= 1;
+      [sound stop];
+      [sound play];
+    };
     rendered.emplace(state);
     versions =
         [[NSPopUpButton alloc] initWithFrame:NSMakeRect(652, 121, 276, 34)
                                    pullsDown:NO];
     for (const auto &engine : engines)
       [versions addItemWithTitle:stringFor(engine.name)];
-    [versions selectItemAtIndex:0];
+    [versions selectItemAtIndex:state.version];
     [self addSubview:versions];
   }
   return self;

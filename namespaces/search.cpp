@@ -1,4 +1,5 @@
 #include "search.h"
+#include "choice.h"
 #include "eval.h"
 #include "movegen.h"
 #include <algorithm>
@@ -168,7 +169,7 @@ optional<Move> search::findBestMove(const Board &board, Color side, int depth) {
 
 optional<Move> search::timedMove(const Board &board, Color side, int maxDepth,
                                  optional<chrono::milliseconds> budget,
-                                 const atomic_bool *cancel) {
+                                 const atomic_bool *cancel, int lossLimit) {
   assert(maxDepth >= 1);
   const auto start = Clock::now();
   Search ctx;
@@ -182,6 +183,8 @@ optional<Move> search::timedMove(const Board &board, Color side, int maxDepth,
   if (moves.size() == 1 || ctx.stopped())
     return best;
 
+  Move selected = best;
+  vector<choice::ScoredMove> scores;
   ctx.table.resize(1 << 16);
   int previous = 0, stable = 0;
   for (int depth = 1; depth <= maxDepth; ++depth) {
@@ -191,15 +194,20 @@ optional<Move> search::timedMove(const Board &board, Color side, int maxDepth,
     // Try last iteration's winner first. Search challengers with enough
     // slack to distinguish a clear lead from a narrow fail-low.
     constexpr int margin = 70;
+    scores.clear();
+    // Fail-low bounds must be strictly outside the allowed loss.
+    const int window = max(margin, lossLimit + 1);
     for (Move move : moves) {
       Board child = board;
       child.makeMove(move);
       auto reply = searchAlphaBeta(child, other(side), depth - 1, 1, -infinity,
-                                   min<int64_t>(infinity, int64_t(margin) - score), ctx);
+                                   min<int64_t>(infinity, int64_t(window) - score), ctx);
       if (cancel && cancel->load())
         return nullopt;
       if (!reply)
-        return best;
+        return selected;
+      if (lossLimit && -*reply > int64_t(score) - window)
+        scores.push_back({move, -*reply});
       if (-*reply == MATE_SCORE - 1)
         return move;
       if (-*reply > score) {
@@ -212,6 +220,7 @@ optional<Move> search::timedMove(const Board &board, Color side, int maxDepth,
     }
     stable = candidate == best && abs(score - previous) <= 35 ? stable + 1 : 1;
     best = candidate;
+    selected = choice::select({best, score}, lossLimit, scores).move;
     previous = score;
     if (abs(score) >= MATE_SCORE - depth - 12)
       break;
@@ -220,7 +229,7 @@ optional<Move> search::timedMove(const Board &board, Color side, int maxDepth,
       break;
     iter_swap(moves.begin(), find(moves.begin(), moves.end(), best));
   }
-  return best;
+  return selected;
 }
 
 int search::negamaxAlphaBeta(const Board &board, Color side, int depth, int ply,

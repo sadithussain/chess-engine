@@ -1,6 +1,8 @@
 #include "board.h"
+#include "tables.h"
 #include <bit>
 #include <cassert>
+#include <cstdlib>
 
 using namespace std;
 
@@ -69,6 +71,7 @@ void Board::putPiece(Piece piece, int square) {
   const auto bit = uint64_t(1) << square;
 
   // Store the piece in the square array so pieceAt() can see it.
+  updatePiece(piece,square,1);
   squares[square] = piece;
 
   // Set this square's bit in the matching type bitboard and color bitboard.
@@ -89,6 +92,7 @@ Piece Board::removePiece(int square) {
     return Piece::Empty;
 
   // Clear the square in the square array.
+  updatePiece(piece,square,-1);
   squares[square] = Piece::Empty;
 
   // Look up the type and color indices the same way putPiece() does, and build
@@ -104,248 +108,6 @@ Piece Board::removePiece(int square) {
   return piece;
 }
 
-// Returns a bitboard of the squares a knight attacks from the given square.
-// Knights jump over pieces, so the result depends only on the square.
-uint64_t Board::knightAttacks(int square) {
-  // Catch bad input early: the square must be on the board.
-  assert(validSquareIndex(square));
-
-  // The eight L-shaped jumps a knight can make, as {rank change, file change}
-  // pairs. They are listed in order around the square.
-  constexpr array<array<int, 2>, 8> knightMoves = {
-      {{2, 1}, {1, 2}, {-1, 2}, {-2, 1}, {-2, -1}, {-1, -2}, {1, -2}, {2, -1}}};
-
-  // Bitboard of attacked squares. Starts empty and gets one bit per valid jump.
-  uint64_t attacks = 0;
-
-  // Split the square index into rank (row, 0-7) and file (column, 0-7).
-  // Since square = rank * 8 + file, division and modulo recover both parts.
-  int rank = square / 8;
-  int file = square % 8;
-
-  for (const auto &move : knightMoves) {
-    // Apply the jump to get the destination's rank and file.
-    int newRank = rank + move[0];
-    int newFile = file + move[1];
-
-    // Skip jumps that land off the board. Near an edge or corner, some of the
-    // eight jumps go past it, and those are not attacks.
-    if (newRank >= RANK_1 && newRank <= RANK_8 && newFile >= FILE_A &&
-        newFile <= FILE_H) {
-      // Convert the destination back to a square index and set its bit.
-      int newSquare = newRank * 8 + newFile;
-      attacks |= (uint64_t(1) << newSquare);
-    }
-  }
-
-  // Every on-board destination now has its bit set.
-  return attacks;
-}
-
-// Returns true if the square's bit is set in the occupied bitboard.
-bool Board::squareIsOccupied(int square, uint64_t occupied) {
-  // Catch bad input early: shifting by 64 or more bits is undefined behavior.
-  assert(validSquareIndex(square));
-
-  // Mask with only this square's bit set, then keep just that bit of occupied.
-  // The result is non-zero exactly when the square is occupied.
-  return (occupied & (uint64_t(1) << square)) != 0;
-}
-
-// Returns a bitboard of the squares a bishop on the given square attacks.
-// Each diagonal ray includes every empty square up to and including the first
-// occupied square, then stops. A blocker of either color is included.
-uint64_t Board::bishopAttacks(int square, uint64_t occupied) {
-  // Catch bad input early: the square must be on the board.
-  assert(validSquareIndex(square));
-
-  // The four diagonal directions, as {rank change, file change} pairs.
-  constexpr array<array<int, 2>, 4> bishopMoves{
-      {{1, 1}, {-1, 1}, {1, -1}, {-1, -1}}};
-
-  // Bitboard of attacked squares. Starts empty and gets one bit per square.
-  uint64_t attacks = 0;
-
-  // Split the square index into rank (row, 0-7) and file (column, 0-7).
-  int rank = square / 8;
-  int file = square % 8;
-
-  for (const auto &move : bishopMoves) {
-    // Walk outward along this diagonal. A ray is at most 7 squares long.
-    for (int i = 1; i < 8; i++) {
-      // Step i squares in this direction from the starting square.
-      int newRank = rank + move[0] * i;
-      int newFile = file + move[1] * i;
-
-      // Stop at the edge of the board. This is checked before computing the
-      // square index, because an off-board index is not a valid bit position.
-      if (newRank < RANK_1 || newRank > RANK_8 || newFile < FILE_A ||
-          newFile > FILE_H) {
-        break;
-      }
-
-      int newSquare = newRank * 8 + newFile;
-      const uint64_t bit = uint64_t(1) << newSquare;
-
-      // Every square reached is attacked, including a blocker.
-      attacks |= bit;
-
-      // A piece of either color ends the ray. Squares beyond it are skipped.
-      if (squareIsOccupied(newSquare, occupied))
-        break;
-    }
-  }
-  return attacks;
-}
-
-// Returns a bitboard of the squares a rook on the given square attacks.
-// Each orthogonal ray includes every empty square up to and including the first
-// occupied square, then stops. A blocker of either color is included.
-uint64_t Board::rookAttacks(int square, uint64_t occupied) {
-  // Catch bad input early: the square must be on the board.
-  assert(validSquareIndex(square));
-
-  // The four orthogonal directions, as {rank change, file change} pairs.
-  constexpr array<array<int, 2>, 4> rookMoves{
-      {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
-
-  // Bitboard of attacked squares. Starts empty and gets one bit per square.
-  uint64_t attacks = 0;
-
-  // Split the square index into rank (row, 0-7) and file (column, 0-7).
-  int rank = square / 8;
-  int file = square % 8;
-
-  for (const auto &move : rookMoves) {
-    // Walk outward along this direction. A ray is at most 7 squares long.
-    for (int i = 1; i < 8; i++) {
-      // Step i squares in this direction from the starting square.
-      int newRank = rank + move[0] * i;
-      int newFile = file + move[1] * i;
-
-      // Stop at the edge of the board. This is checked before computing the
-      // square index, because an off-board index is not a valid bit position.
-      if (newRank < RANK_1 || newRank > RANK_8 || newFile < FILE_A ||
-          newFile > FILE_H) {
-        break;
-      }
-
-      int newSquare = newRank * 8 + newFile;
-      const uint64_t bit = uint64_t(1) << newSquare;
-
-      // Every square reached is attacked, including a blocker.
-      attacks |= bit;
-
-      // A piece of either color ends the ray. Squares beyond it are skipped.
-      if (squareIsOccupied(newSquare, occupied)) {
-        break;
-      }
-    }
-  }
-
-  return attacks;
-}
-
-// Returns a bitboard of the squares a queen on the given square attacks.
-// A queen combines rook and bishop rays, so the result is the union of the two
-// attack sets for the same square and occupancy.
-uint64_t Board::queenAttacks(int square, uint64_t occupied) {
-  // Catch bad input early: the square must be on the board.
-  assert(validSquareIndex(square));
-
-  // A queen moves like a rook and a bishop combined, so its attacks are the
-  // union of the two sliding attack sets from the same square and occupancy.
-  uint64_t attacks =
-      rookAttacks(square, occupied) | bishopAttacks(square, occupied);
-  return attacks;
-}
-
-// Returns a bitboard of the squares a king attacks from the given square.
-// A king steps one square in any direction. Steps that leave the board are
-// dropped, and the result does not depend on occupancy.
-uint64_t Board::kingAttacks(int square) {
-  // Catch bad input early: the square must be on the board.
-  assert(validSquareIndex(square));
-
-  // The eight adjacent squares, as {rank change, file change} pairs.
-  constexpr array<array<int, 2>, 8> kingMoves{
-      {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}}};
-
-  // Bitboard of attacked squares. Starts empty and gets one bit per valid step.
-  uint64_t attacks = 0;
-
-  // Split the square index into rank (row, 0-7) and file (column, 0-7).
-  int rank = square / 8;
-  int file = square % 8;
-
-  for (const auto &move : kingMoves) {
-    // Apply the one-square step to get the destination's rank and file.
-    int newRank = rank + move[0];
-    int newFile = file + move[1];
-
-    // Skip steps that land off the board. Edge and corner squares have fewer
-    // neighbors, and those missing neighbors are not attacks.
-    if (newRank >= RANK_1 && newRank <= RANK_8 && newFile >= FILE_A &&
-        newFile <= FILE_H) {
-      // Convert the destination back to a square index and set its bit.
-      int newSquare = newRank * 8 + newFile;
-      const uint64_t bit = uint64_t(1) << newSquare;
-      attacks |= bit;
-    }
-  }
-
-  return attacks;
-}
-
-// Returns a bitboard of the squares a pawn of the given color attacks from the
-// given square. Only the two diagonal captures are included. White captures
-// toward higher ranks and black toward lower ranks. Off-board diagonals are
-// dropped, and the result does not depend on occupancy.
-uint64_t Board::pawnAttacks(int square, Color color) {
-  // Catch bad input early: the square must be on the board, and the color must
-  // be Color::White or Color::Black.
-  assert(validSquareIndex(square));
-  validColorIndex(color);
-
-  // The two diagonal capture directions, given as file changes. A pawn always
-  // captures one file to the left or right, so only the file varies here. The
-  // rank change depends on color and is computed below.
-  constexpr array<int, 2> fileOffsets{1, -1};
-
-  // Bitboard of attacked squares. Starts empty and gets one bit per capture.
-  uint64_t attacks = 0;
-
-  // Split the square index into rank (row, 0-7) and file (column, 0-7).
-  int rank = square / 8;
-  int file = square % 8;
-
-  // A pawn captures one rank forward, and "forward" depends on color. White
-  // pawns move toward higher ranks, so the rank goes up by 1. Black pawns move
-  // toward lower ranks, so the rank goes down by 1. Both captures share this
-  // rank, so it is computed once here instead of inside the loop.
-  int newRank = rank + (color == Color::White ? 1 : -1);
-
-  for (const auto &fileOffset : fileOffsets) {
-    // Move one file left or right to get the capture square's file. The file
-    // step is the same for both colors.
-    int newFile = file + fileOffset;
-
-    // Skip diagonals that land off the board. Edge pawns have only one capture
-    // square, and a pawn on the last rank has none.
-    if (newRank >= RANK_1 && newRank <= RANK_8 && newFile >= FILE_A &&
-        newFile <= FILE_H) {
-      // Convert the destination back to a square index and set its bit.
-      int newSquare = newRank * 8 + newFile;
-      const uint64_t bit = uint64_t(1) << newSquare;
-      attacks |= bit;
-    }
-  }
-
-  return attacks;
-}
-
-// Returns the union of the white and black color bitboards. Bit i is set
-// exactly when square i holds a piece.
 uint64_t Board::getOccupiedBitboard() const {
   return getWhiteBitboard() | getBlackBitboard();
 }
@@ -518,7 +280,9 @@ bool Board::validSquareIndex(int square) { return square >= 0 && square < 64; }
 // capture (including en passant) is removed, a castling rook is slid beside the
 // king, and the piece is placed on the destination. Castling rights and the en
 // passant square are updated to match.
-void Board::makeMove(const Move &move) {
+Board::Undo Board::makeMove(const Move &move) {
+  auto rights = castlingRights;
+  auto ep = enPassantSquare;
   // Lift the mover. Its type decides the special cases below.
   const Piece fromPiece = removePiece(move.from);
   const bool pawn =
@@ -567,6 +331,19 @@ void Board::makeMove(const Move &move) {
   } else {
     clearEnPassantSquare();
   }
+  return {rights,ep,fromPiece,captured,captureSquare};
+}
+
+void Board::unmakeMove(Move m,const Undo &u){
+  removePiece(m.to);
+  putPiece(u.mover,m.from);
+  if(u.captured!=Piece::Empty) putPiece(u.captured,u.captureSquare);
+  if(typeIndex(u.mover)==5 && abs(m.to-m.from)==2){
+    bool shortSide=m.to>m.from;
+    putPiece(removePiece(m.from+(shortSide?1:-1)),m.from+(shortSide?3:-4));
+  }
+  castlingRights=u.rights;
+  enPassantSquare=u.ep;
 }
 
 // Drops the queenside right when a rook leaves or is taken on the a-file, and
@@ -630,8 +407,7 @@ void Board::validColorIndex(Color side) {
 bool Board::insufficientMaterial() const {
   uint64_t bishops = 0, knights = 0;
   for (auto c : {Color::White, Color::Black}) {
-    if (getPawnBitboard(c) || getRookBitboard(c) ||
-        getQueenBitboard(c))
+    if (getPawnBitboard(c) || getRookBitboard(c) || getQueenBitboard(c))
       return false;
     bishops |= getBishopBitboard(c);
     knights |= getKnightBitboard(c);
@@ -640,4 +416,31 @@ bool Board::insufficientMaterial() const {
   if (knights)
     return std::popcount(knights | bishops) == 1;
   return !(bishops & dark) || !(bishops & ~dark);
+}
+
+using namespace tables;
+void Board::updatePiece(Piece p, int sq, int sign) {
+  placement ^= dataTables.keys[int(p) * 64 + sq];
+  for (int eg = 0; eg < 2; eg++)
+    scores[eg] += sign * dataTables.value[eg][int(p)][sq];
+}
+uint64_t Board::key(Color side) const {
+  int rights = castlingRights[0].kingSide + 2 * castlingRights[0].queenSide +
+               4 * castlingRights[1].kingSide + 8 * castlingRights[1].queenSide;
+  return placement ^ dataTables.keys[960 + rights] ^
+         dataTables.keys[976 + int(side)] ^
+         (enPassantSquare ? dataTables.keys[512 + *enPassantSquare] : 0);
+}
+uint64_t Board::between(int a, int b) { return geo.gaps[a][b]; }
+uint64_t Board::knightAttacks(int s) { return geo.knights[s]; }
+uint64_t Board::kingAttacks(int s) { return geo.kings[s]; }
+uint64_t Board::pawnAttacks(int s, Color c) { return geo.pawns[int(c)][s]; }
+uint64_t Board::bishopAttacks(int s, uint64_t occ) { return slide(s, occ, 4); }
+uint64_t Board::rookAttacks(int s, uint64_t occ) { return slide(s, occ, 0); }
+uint64_t Board::queenAttacks(int s, uint64_t occ) {
+  return slide(s, occ, 0) | slide(s, occ, 4);
+}
+bool Board::squareIsOccupied(int s, uint64_t occ) {
+  assert(validSquareIndex(s));
+  return occ & (1ULL << s);
 }

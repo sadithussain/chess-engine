@@ -17,7 +17,8 @@ std::optional<Move> findBestMove(const Board &board, Color side, int depth = 1);
 // Both extend forcing exchanges past the nominal depth.
 std::optional<Move> timedMove(const Board &board, Color side, int maxDepth,
                               std::optional<std::chrono::milliseconds> budget,
-                              const std::atomic_bool *cancel = nullptr);
+                              const std::atomic_bool *cancel = nullptr,
+                              int lossLimit = 0);
 int negamax(const Board &board, Color side, int depth, int ply);
 
 // Searches from side's perspective with alpha < beta and nonnegative depth.

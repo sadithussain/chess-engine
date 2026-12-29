@@ -1,8 +1,10 @@
 # StockSadit
 
-Play chess against StockSadit v1 on Windows or macOS. Both desktop apps use the same C++ move generator, evaluation, search and game controls.
+Play chess against StockSadit v2 or the previous v1 engine on Windows or macOS. Both desktop apps use the same C++ move generator, evaluation, search and game controls.
 
 [Download the latest release](https://github.com/sadithussain/chess-engine/releases/latest). On Windows, run **StockSadit.exe**. For macOS, build from source using the steps below.
+
+See [FEATURES.md](FEATURES.md) for the implementation checklist and roadmap.
 
 ## Build and play on macOS
 
@@ -58,11 +60,14 @@ You can also double-click **StockSadit.exe** in the **build** folder. Close the 
 
 ## How to play
 
-1. Select **StockSadit v1** in the engine dropdown. This is the first and only version available.
+1. Keep **StockSadit v2** selected or choose **StockSadit v1** for the previous search and evaluation.
 2. Pick a difficulty and a time limit per engine move. Choose **White**, **Black** or **Random** and click **Start game**. Random picks White on even Unix seconds and Black on odd seconds.
 3. Your pieces appear at the bottom. White moves first, so the engine opens when you play Black.
 4. Drag a piece with the left mouse button and release on a legal destination, or click the piece and then its destination. Dropping on an illegal square or outside the board cancels the move. To castle, move the king two squares. For promotion, click the piece you want.
-5. Click **New game** to return to setup and discard the current game.
+5. To retry your last move, select **Takeback** in live play. **Yes, undo** removes your last move and any bot reply, or cancels a pending reply. **Cancel** keeps the game. If you play Black, the bot’s first move stays on the board.
+6. Click **New game** to return to setup and discard the current game.
+
+**Move sounds** play for either side. A knight, bishop, rook or queen landing on a square attacked by the opponent triggers that piece’s clip, even when defended. Promotions use the new piece. Check, including checkmate, triggers the check clip. Both clips can play together without blocking the next move. Review and takeback are silent. The five MP3s are packaged with the app.
 
 **Draw on the board** by dragging with the right mouse button. Draw the same arrow again to remove it. Knight moves get an L-shaped arrow. Right-click a square to toggle a red highlight. A left click on the board or a move by either side clears the annotations.
 
@@ -82,11 +87,56 @@ Both builds bundle the [Little Chess](https://gexclash.itch.io/little-chess) spr
 
 Click or type **1–5** to set the maximum number of seconds StockSadit can spend on each move. The default is **3 seconds**. Click **Unlimited** or press **U** to remove the timer. Your own moves are untimed.
 
-Easy searches up to 3 half-moves, Medium up to 5 and Hard up to 10. The engine follows captures, promotions and replies to check for up to 12 additional half-moves to avoid stopping mid-exchange.
+Both desktop engines use the settings below. One ply means one move by one side. On Easy the engine considers its move and your reply. Tactical exchanges and checks can extend beyond the normal limit. A timer can stop the search sooner. Click **New game** to interrupt a long search.
 
-The engine plays an only legal move or mate in one immediately and stops after finding a forced mate. With a timer, it can also finish from depth 4 onward if the same move leads for three consecutive depths with score changes of at most 0.35 pawns. It needs a lead of at least 0.70 pawns or at least one fifth of the allotted time spent searching. This is a confidence estimate. A deeper search can still change the choice. At timeout the engine keeps the last completed result, falling back to a legal move if no depth finished.
+| Difficulty | Timed depth (plies) | Unlimited depth | Weaker move chance | Maximum loss (pawns) |
+| --- | ---: | ---: | ---: | ---: |
+| Easy | 2 | 2 | 35% | 2.50 |
+| Medium | 4 | 4 | 20% | 1.50 |
+| Hard | 6 | 6 | 10% | 0.75 |
+| Rayyan | 8 | 8 | 3% | 0.30 |
+| Abid | 10 | 10 | 0% | 0 |
+| Zafir | 64 | 10 | 0% | 0 |
 
-Unlimited keeps the depth limit. Hard with Unlimited can take a long time. Click **New game** to interrupt the search and return to setup.
+The bot rolls once per searched turn. When selected, it chooses among strictly lower-scoring alternatives within the limit at the last completed depth. It keeps the best move if no alternative qualifies or a mate score is involved. The limit is based on the engine’s estimate at that depth. Book moves and forced replies bypass this selection. UCI and match tools play without deliberate mistakes. Zafir restores the original timed ceiling. Unlimited preserves the original ten-ply cap.
+
+In the desktop app, both engines shuffle five first moves as White (e4, d4, c4, Nf3 and g3). As Black, the bot has five replies for each of those starts. Each set is tracked separately across games in the same window. Each choice appears once per shuffle and the next shuffle avoids an immediate repeat. Unusual first moves go straight to search.
+
+V2 on Easy leaves the opening book after the first bot move. On Medium and above, v2 can follow a short book line while the position matches. Outside the book it immediately plays sole legal replies and mates in one. It can finish early when a candidate stays ahead over three depths and its score stays stable. It compares the lead to alternatives, elapsed time and the cost of the next iteration. At timeout it plays the last completed result or a legal fallback.
+
+V2 uses a 64 MiB in-memory position table per game. New game clears it. Hard, Rayyan, Abid and Zafir use up to four search workers, depending on available CPU threads. Easier levels use one worker. V1 uses a fresh 65,536-entry table per move.
+
+## Optional local engine tools
+
+The desktop app works without these tools. To build them in Windows PowerShell, run
+
+```powershell
+.\build-tools.cmd
+.\build\StockSadit-uci.exe
+```
+
+In the engine console, enter each line separately. Wait for `bestmove` before entering `quit`.
+
+```text
+uci
+isready
+setoption name Threads value 2
+setoption name Hash value 64
+position startpos moves e2e4 c7c5
+go movetime 1000
+quit
+```
+
+The UCI engine accepts FEN, coordinate moves, depth and time limits, clock increments, stop, ponderhit and new-game commands. OwnBook defaults to false for reproducible positions. Use `--v1` for the older search. Desktop difficulty and opening rotation do not change UCI settings.
+
+For a five-pair comparison at 35 milliseconds per move, run
+
+```powershell
+.\build\StockSadit-match.exe 5 35 1 > build\games.pgn
+Get-Content build\games.pgn | .\build\StockSadit-match.exe --replay
+```
+
+Arguments are opening pairs, milliseconds per move and v2 threads. Add `self` as a fourth argument for v2 self-play. The runner alternates colors, uses 12 fixed openings cyclically and disables book moves. It checks every move against the reference generator, scores games reaching 300 plies as draws and sends results to standard error. Replay accepts plain SAN mainlines, including this runner's PGN output. Small samples and repeated openings do not establish a rating.
 
 ## Optional Make targets
 

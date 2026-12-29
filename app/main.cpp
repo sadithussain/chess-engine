@@ -11,6 +11,7 @@
 #include <memory>
 #include <shlwapi.h>
 #include <wrl/client.h>
+#include "audio_windows.h"
 
 namespace {
 using Gdiplus::Graphics;
@@ -300,7 +301,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
       return -1;
     for (auto &engine : engines)
       SendMessage(ui.combo, CB_ADDSTRING, 0, LPARAM(engine.name));
-    SendMessage(ui.combo, CB_SETCURSEL, 0, 0);
+    SendMessage(ui.combo, CB_SETCURSEL, ui.version, 0);
     return 0;
   case WM_SIZE:
     if (w != SIZE_MINIMIZED)
@@ -382,6 +383,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
   if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok)
     return 1;
   ui.loadPieces(instance);
+  audio::Player sounds([instance](int id) { return resourceStream(instance, id); });
+  ui.playSound = [&](Sound sound) { sounds.play(sound); };
   WNDCLASSW wc{};
   wc.style = CS_HREDRAW | CS_VREDRAW;
   wc.lpfnWndProc = procedure;
@@ -418,6 +421,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
       DispatchMessage(&msg);
     }
   }
+  ui.playSound = {};
   ui.sheet.reset();
   ui.dragSprite.reset();
   ui.composite.reset();

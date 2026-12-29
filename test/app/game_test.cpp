@@ -147,7 +147,60 @@ static void testIncrementalPaint() {
   CHECK(dirty.size() == 2, "Moving preview clears its old bounds");
 }
 
+static void testLevelsAndOpenings() {
+  using namespace std::chrono;
+  desktop::Window ui;
+  static_assert(std::size(levels) == 6);
+  for (int i = 0; i < 6; ++i) {
+    auto rect = desktop::difficultyTile(i);
+    ui.click(rect.X + rect.Width / 2, rect.Y + rect.Height / 2);
+    CHECK(ui.difficulty == i && ui.choice == SideChoice::White,
+          "Each level is selectable without changing the side");
+    CHECK(levels[i].maxDepth == (i == 5 ? 64 : 2 * (i + 1)) &&
+              desktopOptions(levels[i], 5s).depth == levels[i].maxDepth &&
+              desktopOptions(levels[i], std::nullopt).depth ==
+                  std::min(10, levels[i].maxDepth),
+          "Desktop depths and unlimited safety cap");
+    CHECK(desktopOptions(levels[i], 5s).useBook == (i != 0),
+          "Easy skips book continuations");
+  }
+
+  // Use one window across games, including both engines and both colors.
+  for (std::string first : {"", "e2e4", "d2d4", "c2c4", "g1f3", "g2g3"}) {
+    std::vector<Move> seen;
+    std::optional<Move> last;
+    for (int i = 0; i < 15; ++i) {
+      if (i % 5 == 0)
+        seen.clear();
+      ui.version = i % 2;
+      ui.choice = first.empty() ? SideChoice::Black : SideChoice::White;
+      ui.click(desktop::action.X + 1, desktop::action.Y + 1);
+      if (!first.empty()) {
+        CHECK(ui.game.play(*v2::parseMove(ui.game.snapshot(), first)),
+              "White opener");
+        ui.advance();
+      }
+      CHECK(ui.poll(), "Opening reply ready immediately");
+      if (ui.game.history.size() != (first.empty() ? 1u : 2u)) {
+        CHECK(false, "Opening must be legal");
+        return;
+      }
+      auto m = ui.game.history.back();
+      CHECK(last != m && std::find(seen.begin(), seen.end(), m) == seen.end(),
+            "Distinct choices and no back-to-back repeats across rounds");
+      seen.push_back(m);
+      last = m;
+      ui.click(desktop::action.X + 1, desktop::action.Y + 1);
+    }
+  }
+  Game unusual;
+  CHECK(unusual.play({8, 16}) &&
+            !ui.openings.pick(unusual.snapshot(), unusual.history),
+        "Unlisted openings fall back to search");
+}
+
 int main() {
+  testLevelsAndOpenings();
   testIncrementalPaint();
   testReview();
   testGestures();
@@ -201,11 +254,12 @@ int main() {
     Game game;
     if (player == Color::White)
       CHECK(game.play({12, 28}), "e2-e4");
-    auto move = engines[0].play(game.board, game.turn, levels[0], std::nullopt,
-                                nullptr);
-    CHECK(move == search::findBestMove(game.board, game.turn, 3),
-          "Easy preserves the original move");
-    CHECK(engines[0].play(game.board, game.turn, levels[0],
+    Difficulty exact{L"Test", 2, {0, 0}};
+    auto move =
+        engines[0].play(game.snapshot(), nullptr, exact, std::nullopt, nullptr);
+    CHECK(move == search::findBestMove(game.board, game.turn, 2),
+          "Easy uses depth two");
+    CHECK(engines[0].play(game.snapshot(), nullptr, exact,
                           std::chrono::seconds(5), nullptr) == move,
           "Timed search stops at the selected depth");
     CHECK(search::timedMove(game.board, game.turn, 10,
@@ -214,6 +268,14 @@ int main() {
     CHECK(move && game.play(*move), "Engine plays a legal move");
     CHECK(game.turn == player, "Player moves next");
   }
+
+  Game fresh;
+  v2::Engine newEngine(2);
+  CHECK(ui.version == 1, "v2 is the default");
+  auto reply = engines[1].play(fresh.snapshot(), &newEngine, levels[2],
+                               std::chrono::seconds(1), nullptr);
+  CHECK(reply && fresh.play(*reply), "v2 book returns a legal move");
+  CHECK(fresh.snapshot().prior.size() <= 1, "history starts at last irreversible move");
 
   Game captures;
   CHECK(captures.play({12, 28}) && captures.play({51, 35}) &&
