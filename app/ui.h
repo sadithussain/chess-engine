@@ -28,15 +28,15 @@ const Rect newGameButton(656, 520, 130, 52), takebackButton(794, 520, 130, 52);
 inline Rect navigation(int i) { return {656.f + 68 * i, 464, 64, 36}; }
 inline Rect difficultyTile(int i) {
   if (i < 3)
-    return {656.f + 92 * i, 132, 84, 42};
-  return {656.f + 92 * (i - 3), 182, 84, 42};
+    return {656.f + 92 * i, 104, 84, 34};
+  return {656.f + 92 * (i - 3), 144, 84, 34};
 }
 inline Rect timeTile(int seconds) {
   if (!seconds)
-    return {836, 268, 88, 42};
-  return {656.f + 36 * (seconds - 1), 268, 32, 42};
+    return {836, 210, 88, 34};
+  return {656.f + 36 * (seconds - 1), 210, 32, 34};
 }
-inline Rect tile(int i) { return {656.f + 92 * i, 354, 84, 62}; }
+inline Rect tile(int i) { return {656.f + 92 * i, 276, 84, 50}; }
 // Saved preferences store these values, so add new styles at the end.
 enum class Style { LittleChess, Classic, Basic };
 constexpr Style styles[] = {Style::LittleChess, Style::Classic, Style::Basic};
@@ -46,7 +46,24 @@ inline Style savedStyle(long long value) {
                                                       : Style::LittleChess;
 }
 inline Rect styleTile(Style style) {
-  return {656.f + 92 * int(style), 456, 84, 54};
+  return {656.f + 92 * int(style), 358, 84, 46};
+}
+inline Rect openingModeTile(OpeningMode mode) {
+  return {mode == OpeningMode::Random ? 656.f : 794.f, 436, 130, 32};
+}
+const Rect openingBarButton(656, 474, 268, 34);
+const Rect openingPrevButton(656, 474, 30, 34);
+const Rect openingNameButton(690, 474, 200, 34);
+const Rect openingNextButton(894, 474, 30, 34);
+const Rect openingCloseButton(498, 48, 86, 28);
+inline Rect openingTile(int i) {
+  int pos = 0;
+  bool gambit = openingOptions[i].gambit;
+  for (int j = 0; j < i; ++j)
+    if (openingOptions[j].gambit == gambit)
+      ++pos;
+  return {56.f + (pos % 2) * 270, (gambit ? 380.f : 108.f) + (pos / 2) * 40,
+          258, 34};
 }
 // The atlas starts with White on top, king through pawn from left to right.
 inline Rect sprite(Piece p, float size = 512) {
@@ -251,6 +268,9 @@ struct Window {
   Game game;
   SideChoice choice = SideChoice::White;
   Style style = Style::LittleChess;
+  OpeningMode openingMode = OpeningMode::Random;
+  int selectedOpening = 0;
+  bool pickingOpening = false;
   Color player = Color::White;
   bool playing = false;
   int selected = -1, difficulty = 0;
@@ -314,7 +334,12 @@ struct Window {
     if (game.result.empty() && game.turn != player) {
       cancel = false;
       auto position = game.snapshot();
-      if (auto first = openings.pick(position, game.history)) {
+      std::optional<Move> first =
+          openingMode == OpeningMode::Selected
+              ? pickOpeningMove(openingOptions[selectedOpening], position,
+                                game.history)
+              : openings.pick(position, game.history);
+      if (first) {
         // A ready future follows the same review and cancellation path.
         std::promise<std::optional<Move>> ready;
         reply = ready.get_future();
@@ -323,11 +348,15 @@ struct Window {
       }
       if (!engine)
         engine.emplace();
-      reply = std::async(std::launch::async, [this, p = std::move(position),
-                                              level = levels[difficulty],
-                                              time = budget] {
-        return engine->think(p, desktopOptions(level, time), &cancel).move;
-      });
+      reply = std::async(std::launch::async,
+                         [this, p = std::move(position),
+                          level = levels[difficulty], time = budget,
+                          mode = openingMode] {
+                           return engine
+                               ->think(p, desktopOptions(level, time, mode),
+                                       &cancel)
+                               .move;
+                         });
     }
   }
 
@@ -347,6 +376,7 @@ struct Window {
       clearMarks();
       gesture.reset();
       playing = !playing;
+      pickingOpening = false;
       engine.reset();
       game = Game{};
       review.reset();
@@ -359,9 +389,59 @@ struct Window {
       return;
     }
     if (!playing) {
+      if (pickingOpening) {
+        if (openingCloseButton.Contains(x, y)) {
+          pickingOpening = false;
+          return;
+        }
+        for (int i = 0; i < openingOptionCount; ++i)
+          if (openingTile(i).Contains(x, y)) {
+            openingMode = OpeningMode::Selected;
+            selectedOpening = i;
+            pickingOpening = false;
+            return;
+          }
+      }
+      if (openingModeTile(OpeningMode::Random).Contains(x, y)) {
+        openingMode = OpeningMode::Random;
+        pickingOpening = false;
+        return;
+      }
+      if (openingModeTile(OpeningMode::Selected).Contains(x, y)) {
+        if (openingMode == OpeningMode::Selected)
+          pickingOpening = !pickingOpening;
+        else {
+          openingMode = OpeningMode::Selected;
+          pickingOpening = true;
+        }
+        return;
+      }
+      if (openingMode == OpeningMode::Random) {
+        if (openingBarButton.Contains(x, y)) {
+          openingMode = OpeningMode::Selected;
+          pickingOpening = true;
+          return;
+        }
+      } else {
+        if (openingPrevButton.Contains(x, y)) {
+          selectedOpening =
+              (selectedOpening + openingOptionCount - 1) % openingOptionCount;
+          return;
+        }
+        if (openingNextButton.Contains(x, y)) {
+          selectedOpening = (selectedOpening + 1) % openingOptionCount;
+          return;
+        }
+        if (openingNameButton.Contains(x, y)) {
+          pickingOpening = !pickingOpening;
+          return;
+        }
+      }
       for (auto option : styles)
-        if (styleTile(option).Contains(x, y))
+        if (styleTile(option).Contains(x, y)) {
           style = option;
+          pickingOpening = false;
+        }
       for (int seconds = 0; seconds <= 5; ++seconds)
         if (timeTile(seconds).Contains(x, y))
           timeKey(seconds ? '0' + seconds : 'u');
@@ -442,7 +522,8 @@ struct Frame {
   std::array<Tile, 64> tiles;
   Color bottom;
   Style style;
-  bool promotion;
+  bool promotion, pickingOpening;
+  int selectedOpening;
   std::vector<Arrow> arrows;
   std::optional<Arrow> preview;
   Piece lifted = Piece::Empty;
@@ -454,17 +535,20 @@ struct Frame {
                 std::clamp(p.y - cell / 2, 32.f, 608.f - cell), cell, cell};
   }
   std::tuple<bool, SideChoice, int, std::optional<std::chrono::seconds>,
-             int, size_t, bool, bool, bool>
+             OpeningMode, int, bool, int, size_t, bool, bool, bool>
       sidebarState;
 
   explicit Frame(const Window &ui)
       : bottom(ui.playing                       ? ui.player
                : ui.choice == SideChoice::Black ? Color::Black
                                                 : Color::White),
-        style(ui.style), promotion(!ui.promotions.empty()), arrows(ui.arrows),
-        sidebarState(ui.playing, ui.choice, ui.difficulty,
-                     ui.budget, ui.ply(), ui.game.history.size(),
-                     ui.reply.valid(), ui.confirming, ui.canTakeBack()) {
+        style(ui.style), promotion(!ui.promotions.empty()),
+        pickingOpening(ui.pickingOpening), selectedOpening(ui.selectedOpening),
+        arrows(ui.arrows),
+        sidebarState(ui.playing, ui.choice, ui.difficulty, ui.budget,
+                     ui.openingMode, ui.selectedOpening, ui.pickingOpening,
+                     ui.ply(), ui.game.history.size(), ui.reply.valid(),
+                     ui.confirming, ui.canTakeBack()) {
     const auto &pos = ui.position();
     bool check = pos.board.inCheck(pos.turn);
     for (int sq = 0; sq < 64; ++sq) {
@@ -516,7 +600,10 @@ struct Frame {
       invalidate(Rect{624, 32, 332, 576});
     if (bottom != next.bottom)
       invalidate(Rect{0, 30, 612, 610});
-    else if (promotion != next.promotion || style != next.style)
+    else if (promotion != next.promotion ||
+             pickingOpening != next.pickingOpening ||
+             (next.pickingOpening && selectedOpening != next.selectedOpening) ||
+             style != next.style)
       invalidate(Rect{32, 32, 576, 576});
     else {
       for (int sq = 0; sq < 64; ++sq)
@@ -588,6 +675,27 @@ inline void board(Canvas &g, const Window &ui, const Frame &frame) {
       g.fill(promotion(i), mint);
       g.piece(ui.promotions[i].promotion, promotion(i), ui.style);
     }
+  } else if (ui.pickingOpening && !ui.playing) {
+    g.fill({32, 32, 576, 576}, Ink(232, 17, 27, 33));
+    g.label(L"Choose opening or gambit", {56, 46, 420, 32}, 22, paper, true);
+    g.fill(openingCloseButton, slate);
+    g.label(L"Close", openingCloseButton, 13, paper, true, true);
+    g.label(L"OPENINGS", {56, 84, 528, 22}, 13, mint, true);
+    g.label(L"GAMBITS", {56, 356, 528, 22}, 13, mint, true);
+    for (int i = 0; i < openingOptionCount; ++i) {
+      auto r = openingTile(i);
+      bool active = ui.openingMode == OpeningMode::Selected &&
+                    ui.selectedOpening == i;
+      g.fill(r, active ? mint : slate);
+      g.label(openingOptions[i].name, r, 13, active ? night : paper, true,
+              true);
+    }
+    const auto &chosen = openingOptions[ui.selectedOpening];
+    g.fill({56, 514, 528, 70}, panel);
+    g.label(std::wstring(chosen.name) +
+                (chosen.gambit ? L"  \u00b7  Gambit" : L"  \u00b7  Opening"),
+            {70, 522, 500, 22}, 14, mint, true);
+    g.label(chosen.display, {70, 548, 500, 24}, 12, paper);
   }
 }
 
@@ -614,51 +722,73 @@ inline void sidebar(Canvas &g, const Window &ui) {
   if (!g.visible({624, 32, 332, 576}))
     return;
   g.fill({624, 32, 332, 576}, panel);
-  g.label(L"StockSadit", {652, 36.f, 280, 54}, 34, paper, true);
+  g.label(L"StockSadit", {652, ui.playing ? 36.f : 34.f, 280, ui.playing ? 54.f : 42.f},
+          ui.playing ? 34.f : 30.f, paper, true);
   if (!ui.playing) {
-    g.label(L"DIFFICULTY", {654, 98, 160, 32}, 15, mint, true);
+    g.label(L"DIFFICULTY", {654, 80, 160, 22}, 13, mint, true);
     g.label(
         std::to_wstring(levels[ui.difficulty].depth(ui.budget.has_value())) +
             L" ply",
-        {846, 98, 78, 32}, 14, muted, true, true);
+        {846, 80, 78, 22}, 13, muted, true, true);
     for (int i = 0; i < int(std::size(levels)); ++i) {
       bool active = ui.difficulty == i;
       g.fill(difficultyTile(i), active ? mint : slate);
-      g.label(levels[i].name, difficultyTile(i), 16, active ? night : paper,
+      g.label(levels[i].name, difficultyTile(i), 15, active ? night : paper,
               true, true);
     }
-    g.label(L"MAX SECONDS PER MOVE", {654, 236, 268, 30}, 15, mint, true);
+    g.label(L"MAX SECONDS PER MOVE", {654, 186, 268, 22}, 13, mint, true);
     for (int seconds = 0; seconds <= 5; ++seconds) {
       bool active = ui.budget ? ui.budget->count() == seconds : !seconds;
       auto r = timeTile(seconds);
       g.fill(r, active ? mint : slate);
-      g.label(seconds ? std::to_wstring(seconds) : L"Unlimited", r, 15,
+      g.label(seconds ? std::to_wstring(seconds) : L"Unlimited", r, 14,
               active ? night : paper, true, true);
     }
-    g.label(L"PLAY AS", {654, 322, 268, 30}, 15, mint, true);
+    g.label(L"PLAY AS", {654, 252, 268, 22}, 13, mint, true);
     const wchar_t *names[] = {L"White", L"Black", L"Random"};
     for (int i = 0; i < 3; i++) {
       auto r = tile(i);
       bool active = int(ui.choice) == i;
       g.fill(r, active ? mint : slate);
       if (i < 2)
-        g.piece(i ? Piece::BlackKing : Piece::WhiteKing, {r.X, r.Y + 2, 84, 34},
+        g.piece(i ? Piece::BlackKing : Piece::WhiteKing, {r.X, r.Y + 2, 84, 28},
                 ui.style);
       else
-        g.label(L"?", {r.X, r.Y + 2, 84, 34}, 25, active ? night : paper, true,
+        g.label(L"?", {r.X, r.Y + 2, 84, 28}, 21, active ? night : paper, true,
                 true);
-      g.label(names[i], {r.X, r.Y + 34, 84, 26}, 16, active ? night : paper,
+      g.label(names[i], {r.X, r.Y + 28, 84, 20}, 14, active ? night : paper,
               true, true);
     }
-    g.label(L"PIECE STYLE", {654, 428, 268, 28}, 15, mint, true);
+    g.label(L"PIECE STYLE", {654, 334, 268, 22}, 13, mint, true);
     for (auto style : styles) {
       auto r = styleTile(style);
       bool active = ui.style == style;
       g.fill(r, active ? mint : slate);
       g.piece(active ? Piece::BlackKnight : Piece::WhiteKnight,
-              {r.X, r.Y + 2, 84, 32}, style);
-      g.label(styleNames[int(style)], {r.X, r.Y + 33, 84, 20}, 13,
+              {r.X, r.Y + 2, 84, 25}, style);
+      g.label(styleNames[int(style)], {r.X, r.Y + 26, 84, 19}, 12,
               active ? night : paper, true, true);
+    }
+    g.label(L"OPENING", {654, 412, 268, 22}, 13, mint, true);
+    const bool selected = ui.openingMode == OpeningMode::Selected;
+    auto randomTile = openingModeTile(OpeningMode::Random);
+    auto chooseTile = openingModeTile(OpeningMode::Selected);
+    g.fill(randomTile, !selected ? mint : slate);
+    g.label(L"Random", randomTile, 14, !selected ? night : paper, true, true);
+    g.fill(chooseTile, selected ? mint : slate);
+    g.label(L"Choose", chooseTile, 14, selected ? night : paper, true, true);
+    if (!selected) {
+      g.fill(openingBarButton, night);
+      g.label(L"Default rotation & book", openingBarButton, 13, muted, false,
+              true);
+    } else {
+      g.fill(openingPrevButton, slate);
+      g.label(L"<", openingPrevButton, 14, paper, true, true);
+      g.fill(openingNameButton, ui.pickingOpening ? mint : slate);
+      g.label(openingOptions[ui.selectedOpening].name, openingNameButton, 13,
+              ui.pickingOpening ? night : paper, true, true);
+      g.fill(openingNextButton, slate);
+      g.label(L">", openingNextButton, 14, paper, true, true);
     }
   } else {
     const auto &game = ui.position();
@@ -678,9 +808,12 @@ inline void sidebar(Canvas &g, const Window &ui) {
     g.label(mate ? L"Mate" : value, {866, 80, 62, 32}, 15, paper, true, true);
 
     std::wstring side = ui.player == Color::White ? L"White" : L"Black";
-    g.label(std::wstring(L"StockSadit v2") + L"  /  " +
-                levels[ui.difficulty].name,
-            {654, 110, 292, 22}, 14, muted);
+    std::wstring subtitle =
+        ui.openingMode == OpeningMode::Selected
+            ? std::wstring(levels[ui.difficulty].name) + L"  \u00b7  " +
+                  openingOptions[ui.selectedOpening].name
+            : std::wstring(L"StockSadit v2  /  ") + levels[ui.difficulty].name;
+    g.label(subtitle, {654, 110, 292, 22}, 14, muted);
     auto time = ui.budget ? std::to_wstring(ui.budget->count()) + L" s per move"
                           : L"Unlimited";
     g.label(L"You: " + side + L"  /  Engine: " + time, {654, 132, 292, 22}, 14,

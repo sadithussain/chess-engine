@@ -198,8 +198,181 @@ static void testLevelsAndOpenings() {
         "Unlisted openings fall back to search");
 }
 
+static void testOpeningSelectionAndGambits() {
+  using namespace std::chrono;
+  auto click = [](desktop::Window &ui, desktop::Rect r) {
+    ui.click(r.X + r.Width / 2, r.Y + r.Height / 2);
+  };
+  auto findOpening = [](const wchar_t *name) {
+    for (int i = 0; i < openingOptionCount; ++i)
+      if (std::wstring(openingOptions[i].name) == name)
+        return i;
+    return -1;
+  };
+  auto parseLine = [](const char *line) {
+    std::vector<Move> moves;
+    std::istringstream in(line);
+    std::string token;
+    v2::Position pos;
+    while (in >> token) {
+      auto m = v2::parseMove(pos, token);
+      if (!m)
+        return std::vector<Move>{};
+      moves.push_back(*m);
+      pos.play(*m);
+    }
+    return moves;
+  };
+
+  // Every listed opening and gambit must be legal from the starting position,
+  // and non-gambit entries must stay aligned with v2::book.
+  int gambits = 0;
+  for (int i = 0; i < openingOptionCount; ++i) {
+    auto line = parseLine(openingOptions[i].line);
+    CHECK(!line.empty(), "Opening line parses cleanly");
+    if (openingOptions[i].gambit) {
+      ++gambits;
+    } else {
+      v2::Position pos;
+      for (Move m : line) {
+        if (pos.full <= 7)
+          CHECK(v2::book(pos).has_value(), "Standard opening exists in book");
+        pos.play(m);
+      }
+    }
+    // Picker tiles must stay inside the board and must not overlap each other.
+    auto r = desktop::openingTile(i);
+    CHECK(r.X >= 32 && r.Y >= 32 && r.X + r.Width <= 608 &&
+              r.Y + r.Height <= 514,
+          "Opening tile fits above preview card");
+    for (int j = 0; j < i; ++j) {
+      auto other = desktop::openingTile(j);
+      bool overlap = r.X < other.X + other.Width &&
+                     r.X + r.Width > other.X &&
+                     r.Y < other.Y + other.Height &&
+                     r.Y + r.Height > other.Y;
+      CHECK(!overlap, "Opening tiles do not overlap");
+    }
+  }
+  const int alienIndex = findOpening(L"Alien Gambit");
+  CHECK(gambits >= 1 && alienIndex >= 0 && openingOptions[alienIndex].gambit,
+        "Alien Gambit is listed in the gambits group");
+
+  // Selected mode disables the random book on every difficulty.
+  for (int i = 0; i < 6; ++i)
+    CHECK(!desktopOptions(levels[i], 5s, OpeningMode::Selected).useBook,
+          "Selected mode disables random book");
+
+  // UI controls: Random -> Choose -> overlay -> pick Alien Gambit -> cycle.
+  desktop::Window ui;
+  CHECK(ui.openingMode == OpeningMode::Random && !ui.pickingOpening,
+        "Default opening mode is Random");
+  desktop::Frame frame(ui);
+  std::vector<desktop::Rect> dirty;
+  auto refresh = [&] {
+    dirty.clear();
+    frame.update(ui, [&](desktop::Rect r) { dirty.push_back(r); });
+  };
+  click(ui, desktop::openingModeTile(OpeningMode::Selected));
+  CHECK(ui.openingMode == OpeningMode::Selected && ui.pickingOpening,
+        "Choose switches to selected mode and opens picker");
+  refresh();
+  CHECK(dirty.size() == 2, "Opening picker repaints sidebar and board");
+  click(ui, desktop::openingTile(alienIndex));
+  CHECK(ui.selectedOpening == alienIndex && !ui.pickingOpening,
+        "Picking Alien Gambit selects it and closes picker");
+  refresh();
+  CHECK(dirty.size() == 2, "Closing picker repaints sidebar and board");
+
+  click(ui, desktop::openingNextButton);
+  CHECK(ui.selectedOpening == (alienIndex + 1) % openingOptionCount,
+        "Next cycles forward");
+  click(ui, desktop::openingPrevButton);
+  CHECK(ui.selectedOpening == alienIndex, "Prev cycles back");
+  ui.selectedOpening = 0;
+  click(ui, desktop::openingPrevButton);
+  CHECK(ui.selectedOpening == openingOptionCount - 1, "Prev wraps to end");
+  click(ui, desktop::openingNextButton);
+  CHECK(ui.selectedOpening == 0, "Next wraps to start");
+  click(ui, desktop::openingNameButton);
+  CHECK(ui.pickingOpening, "Name bar opens picker");
+  click(ui, desktop::openingCloseButton);
+  CHECK(!ui.pickingOpening, "Close button dismisses picker");
+  click(ui, desktop::openingNameButton);
+  click(ui, desktop::styleTile(desktop::Style::Basic));
+  CHECK(!ui.pickingOpening && ui.style == desktop::Style::Basic,
+        "Changing style closes picker to show preview");
+  click(ui, desktop::openingModeTile(OpeningMode::Random));
+  CHECK(ui.openingMode == OpeningMode::Random && !ui.pickingOpening,
+        "Random button restores default mode");
+  click(ui, desktop::openingBarButton);
+  CHECK(ui.openingMode == OpeningMode::Selected && ui.pickingOpening,
+        "Clicking summary bar opens picker");
+  click(ui, desktop::openingTile(alienIndex));
+
+  // Verify the bot plays the full Alien Gambit as White even on Easy.
+  auto alienLine = parseLine(openingOptions[alienIndex].line);
+  CHECK(alienLine.size() == 13, "Alien Gambit has 13 plies through 7. Nf3");
+  ui.difficulty = 0;
+  ui.choice = SideChoice::Black;
+  click(ui, desktop::action);
+  CHECK(ui.playing && !ui.pickingOpening, "Start closes picker");
+  for (size_t i = 0; i < alienLine.size(); ++i) {
+    if (i % 2 == 0) {
+      CHECK(ui.poll() && ui.game.history.back() == alienLine[i],
+            "Bot follows Alien Gambit as White");
+    } else {
+      CHECK(ui.game.play(alienLine[i]), "User plays Alien Gambit reply");
+      ui.advance();
+    }
+  }
+  CHECK(!pickOpeningMove(openingOptions[alienIndex], ui.game.snapshot(),
+                         ui.game.history),
+        "Alien Gambit ends cleanly after 7. Nf3");
+  click(ui, desktop::newGameButton);
+  CHECK(!ui.playing && ui.openingMode == OpeningMode::Selected &&
+            ui.selectedOpening == alienIndex,
+        "New game preserves selected opening");
+
+  // Verify the bot plays Black's side of the Alien Gambit and exits on deviation.
+  ui.choice = SideChoice::White;
+  click(ui, desktop::action);
+  for (size_t i = 0; i < 12; ++i) {
+    if (i % 2 == 0) {
+      CHECK(ui.game.play(alienLine[i]), "User plays White move");
+      ui.advance();
+    } else {
+      CHECK(ui.poll() && ui.game.history.back() == alienLine[i],
+            "Bot follows Alien Gambit as Black");
+    }
+  }
+  CHECK(pickOpeningMove(openingOptions[alienIndex], ui.game.snapshot(),
+                        ui.game.history) == alienLine[12],
+        "White still has 7. Nf3 after 6... Kxf7");
+  CHECK(ui.game.play(alienLine[12]), "User plays 7. Nf3");
+  ui.advance();
+  CHECK(!pickOpeningMove(openingOptions[alienIndex], ui.game.snapshot(),
+                         ui.game.history),
+        "Black has no scripted move after 7. Nf3");
+  // Takeback cancels the fallback search and keeps following the opening.
+  ui.takeBack();
+  CHECK(ui.game.history.size() == 12 &&
+            pickOpeningMove(openingOptions[alienIndex], ui.game.snapshot(),
+                            ui.game.history) == alienLine[12],
+        "Takeback preserves selected opening matching");
+  click(ui, desktop::newGameButton);
+
+  Game deviated;
+  CHECK(deviated.play(*v2::parseMove(deviated.snapshot(), "e2e4")) &&
+            deviated.play(*v2::parseMove(deviated.snapshot(), "e7e5")) &&
+            !pickOpeningMove(openingOptions[alienIndex], deviated.snapshot(),
+                             deviated.history),
+        "Deviation exits selected opening immediately");
+}
+
 int main() {
   testLevelsAndOpenings();
+  testOpeningSelectionAndGambits();
   testIncrementalPaint();
   testReview();
   testGestures();

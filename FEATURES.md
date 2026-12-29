@@ -108,7 +108,8 @@ Checked items are implemented locally. Open boxes are future work or require val
 - [x] The desktop engine uses 2, 4, 6, 8, 10 and 64 plies respectively. Zafir uses 10 with Unlimited
 - [x] Bounded weaker-move selection on Easy through Rayyan, with no artificial errors on Abid or Zafir
 - [x] Shuffled five-move sets for White and for Black after e4, d4, c4, Nf3 or g3, retained across games in one window
-- [ ] Polyglot import, larger licensed repertoire, configurable book depth and opening names
+- [x] Selectable Random vs. Choose opening mode with named openings and gambits (including the Alien Gambit), falling back to search on line end or deviation
+- [ ] Polyglot import, larger licensed repertoire and configurable book depth
 - [ ] Endgame-specific time allocation and tablebase replies
 
 ## Testing and development
