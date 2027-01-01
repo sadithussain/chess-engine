@@ -1,7 +1,0 @@
-{
-    "[json]": {
-        "editor.defaultFormatter": "anysphere.cpptools"
-    },
-    "editor.defaultFormatter": "anysphere.cpptools",
-    "C_Cpp.default.cppStandard": "c++23"
-}
